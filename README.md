@@ -1,0 +1,52 @@
+# RustyMaths
+
+Portage en Rust de MathLM, application NumWorks qui dérive, intègre, résout et
+calcule des limites avec un petit transformer embarqué. Le portage part du code C
+reconstruit depuis `mathlm.nwa` ; les poids du modèle sont inchangés.
+
+![Le crabe de RustyMaths](assets/icon.png)
+
+## Compiler
+
+Il faut Rust et Node.js (`nwlink` est récupéré par `npx`).
+
+    rustup target add thumbv7em-none-eabihf
+    cargo build --release
+
+L'application est `target/thumbv7em-none-eabihf/release/rustymaths`. C'est
+directement un fichier `.nwa` : il suffit de le renommer pour le partager.
+
+## Installer sur la calculatrice
+
+Branchez la calculatrice en USB, puis :
+
+    cargo run --release
+
+**Attention : cette commande remplace les applications déjà installées.**
+
+## Tester sur ordinateur
+
+Le moteur ne dépend pas de la calculatrice. Indiquez la cible de votre machine
+(`rustc -vV`, ligne `host`) :
+
+    cargo test --release --target x86_64-unknown-linux-gnu
+
+## Organisation
+
+- `src/model.rs` : le transformer (poids int4/int3, cache KV en int4)
+- `src/tokenizer.rs`, `src/query.rs` : tokens, prompt et décodage
+- `src/math.rs` : exp, sin, cos, puissance et demi-précision
+- `src/app.rs` : écran et clavier
+- `src/eadk.rs` : appels système de la calculatrice
+- `assets/icon.png` : icône en pixel art, 55 x 56
+
+## Différences avec le C
+
+- Le nom, le titre et l'icône.
+- Un fichier de poids tronqué est refusé, alors que le C ne vérifiait que la
+  signature.
+- Un token hors vocabulaire (`_`, impossible à saisir) est refusé au lieu de lire
+  hors des poids.
+
+Le modèle se trompe parfois : il donne `exp(x)+x*exp(x)` pour la dérivée de
+`exp(x^2)`. Ces erreurs viennent des poids, donc de l'original.

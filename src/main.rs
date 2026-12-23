@@ -1,0 +1,73 @@
+//! RustyMaths, application NumWorks : dérivées, primitives, équations et limites
+//! calculées par un petit transformer embarqué.
+//!
+//! Le binaire n'existe que pour la calculatrice ; ailleurs, `main` est vide pour
+//! que `cargo test` puisse compiler le projet.
+#![cfg_attr(target_os = "none", no_std, no_main)]
+
+#[cfg(target_os = "none")]
+mod app;
+#[cfg(target_os = "none")]
+mod eadk;
+
+#[cfg(not(target_os = "none"))]
+fn main() {}
+
+#[cfg(target_os = "none")]
+mod device {
+    use core::panic::PanicInfo;
+    use core::ptr::addr_of_mut;
+
+    use rustymaths::model::{Model, State};
+
+    use crate::app::App;
+    use crate::eadk::{self, Color, SCREEN_HEIGHT, SCREEN_WIDTH};
+
+    #[used]
+    #[link_section = ".rodata.eadk_app_name"]
+    #[no_mangle]
+    static eadk_app_name: [u8; 11] = *b"RustyMaths\0";
+
+    #[used]
+    #[link_section = ".rodata.eadk_api_level"]
+    #[no_mangle]
+    static eadk_api_level: u32 = 0;
+
+    const ICON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/icon.nwi"));
+
+    #[used]
+    #[link_section = ".rodata.eadk_app_icon"]
+    #[no_mangle]
+    static eadk_app_icon: [u8; ICON.len()] = *include_bytes!(concat!(env!("OUT_DIR"), "/icon.nwi"));
+
+    static WEIGHTS: &[u8] = include_bytes!("../assets/weights.bin");
+    static mut STATE: State = State::new();
+
+    #[no_mangle]
+    extern "C" fn main() -> i32 {
+        match Model::load(WEIGHTS) {
+            Ok(model) => {
+                // SAFETY: `main` n'est appelée qu'une fois, sur l'unique fil
+                // d'exécution : c'est la seule référence à STATE.
+                let state = unsafe { &mut *addr_of_mut!(STATE) };
+                App::new(model, state).run();
+                0
+            }
+            Err(_) => fatal(c"Erreur: poids invalides", 30),
+        }
+    }
+
+    fn fatal(message: &core::ffi::CStr, x: u16) -> ! {
+        let (black, white) = (Color(0x0000), Color(0xFFFF));
+        eadk::fill_rect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, black);
+        eadk::draw_text(message, x, 110, true, white, black);
+        loop {
+            eadk::sleep_ms(1000);
+        }
+    }
+
+    #[panic_handler]
+    fn panic(_: &PanicInfo) -> ! {
+        fatal(c"Erreur interne", 90)
+    }
+}

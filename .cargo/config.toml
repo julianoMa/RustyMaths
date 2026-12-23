@@ -1,0 +1,13 @@
+[build]
+target = "thumbv7em-none-eabihf"
+
+[target.thumbv7em-none-eabihf]
+# Attention : install-nwa remplace les applications déjà installées
+runner = "npx --yes -- nwlink@1.0.0 install-nwa"
+# Un .nwa est un objet ELF relogeable : nwlink fait l'édition de liens finale
+rustflags = [
+    "-C", "target-cpu=cortex-m7",
+    "-C", "force-unwind-tables=no",
+    "-C", "link-arg=--relocatable",
+    "-C", "link-arg=-no-gc-sections",
+]
