@@ -24,3 +24,6 @@ panic = "abort"
 [profile.dev]
 opt-level = 2
 panic = "abort"
+
+[dependencies]
+libm = "0.2"

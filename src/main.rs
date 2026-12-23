@@ -1,5 +1,5 @@
 //! RustyMaths, application NumWorks : dérivées, primitives, équations et limites
-//! calculées par un petit transformer embarqué.
+//! calculées par un petit transformer embarqué, tableaux de signe et de variation.
 //!
 //! Le binaire n'existe que pour la calculatrice ; ailleurs, `main` est vide pour
 //! que `cargo test` puisse compiler le projet.
@@ -9,6 +9,8 @@
 mod app;
 #[cfg(target_os = "none")]
 mod eadk;
+#[cfg(target_os = "none")]
+mod table_view;
 
 #[cfg(not(target_os = "none"))]
 fn main() {}
@@ -18,7 +20,8 @@ mod device {
     use core::panic::PanicInfo;
     use core::ptr::addr_of_mut;
 
-    use rustymaths::model::{Model, State};
+    use rustymaths::memory::Memory;
+    use rustymaths::model::Model;
 
     use crate::app::App;
     use crate::eadk::{self, Color, SCREEN_HEIGHT, SCREEN_WIDTH};
@@ -41,16 +44,16 @@ mod device {
     static eadk_app_icon: [u8; ICON.len()] = *include_bytes!(concat!(env!("OUT_DIR"), "/icon.nwi"));
 
     static WEIGHTS: &[u8] = include_bytes!("../assets/weights.bin");
-    static mut STATE: State = State::new();
+    static mut MEMORY: Memory = Memory::new();
 
     #[no_mangle]
     extern "C" fn main() -> i32 {
         match Model::load(WEIGHTS) {
             Ok(model) => {
                 // SAFETY: `main` n'est appelée qu'une fois, sur l'unique fil
-                // d'exécution : c'est la seule référence à STATE.
-                let state = unsafe { &mut *addr_of_mut!(STATE) };
-                App::new(model, state).run();
+                // d'exécution : c'est la seule référence à MEMORY.
+                let memory = unsafe { &mut *addr_of_mut!(MEMORY) };
+                App::new(model, memory).run();
                 0
             }
             Err(_) => fatal(c"Erreur: poids invalides", 30),

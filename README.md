@@ -1,7 +1,8 @@
 # RustyMaths
 
 Portage en Rust de MathLM, application NumWorks qui dérive, intègre, résout et
-calcule des limites avec un petit transformer embarqué. Le portage part du code C
+calcule des limites avec un petit transformer embarqué. Elle dresse aussi les
+tableaux de signe et de variation, par un calcul classique. Le portage part du code C
 reconstruit depuis `mathlm.nwa` ; les poids du modèle sont inchangés.
 
 ![Le crabe de RustyMaths](assets/icon.png)
@@ -24,6 +25,24 @@ Branchez la calculatrice en USB, puis :
 
 **Attention : cette commande remplace les applications déjà installées.**
 
+## Tableaux de signe et de variation
+
+Choisissez l'onglet `Signe` ou `Variations`, tapez f(x), puis EXE. Le champ
+`Intervalle` est facultatif : `0,5`, `-pi,pi` ou `1,oo` (touche Var pour `oo`).
+Dans le tableau, les flèches gauche et droite choisissent une colonne : ses
+valeurs exactes et arrondies s'affichent en dessous. Retour ferme le tableau.
+
+- `~` annonce une valeur arrondie, `?` une limite que l'application n'a pas
+  trouvée, une double barre un point où la fonction n'est pas définie (ou pas
+  dérivable, sur la ligne de f').
+- Avec sin, cos ou tan (en radians), l'étude se fait sur [0 ; 2pi] si
+  l'intervalle est vide.
+- `log` est le logarithme décimal, et `1/2x` se lit `1/(2x)`, comme sur la
+  calculatrice.
+- Les zéros des polynômes (jusqu'au degré 12) sont tous trouvés. Pour les autres
+  fonctions, la recherche se fait par balayage : deux zéros très proches peuvent
+  lui échapper.
+
 ## Tester sur ordinateur
 
 Le moteur ne dépend pas de la calculatrice. Indiquez la cible de votre machine
@@ -36,13 +55,18 @@ Le moteur ne dépend pas de la calculatrice. Indiquez la cible de votre machine
 - `src/model.rs` : le transformer (poids int4/int3, cache KV en int4)
 - `src/tokenizer.rs`, `src/query.rs` : tokens, prompt et décodage
 - `src/math.rs` : exp, sin, cos, puissance et demi-précision
-- `src/app.rs` : écran et clavier
+- `src/study.rs` : tableaux de signe et de variation, zéros et limites
+- `src/expr.rs` : lecture, dérivation et évaluation des expressions
+- `src/num.rs`, `src/label.rs` : nombres avec marge d'erreur, écriture exacte
+- `src/memory.rs` : mémoire partagée entre le modèle et les tableaux
+- `src/app.rs`, `src/table_view.rs` : écran et clavier
 - `src/eadk.rs` : appels système de la calculatrice
 - `assets/icon.png` : icône en pixel art, 55 x 56
 
 ## Différences avec le C
 
 - Le nom, le titre et l'icône.
+- Les tableaux de signe et de variation, et des noms d'onglets plus courts.
 - Un fichier de poids tronqué est refusé, alors que le C ne vérifiait que la
   signature.
 - Un token hors vocabulaire (`_`, impossible à saisir) est refusé au lieu de lire
