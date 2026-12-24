@@ -4,14 +4,23 @@
     python outils/emuler.py app.bin
 
 Tape des calculs, vérifie que l'application répond puis se ferme avec Retour, et
-mesure la pile utilisée au pire moment. `--ecrans` affiche les textes écrits.
+mesure la pile utilisée au pire moment. `--ecrans` affiche les textes écrits et
+`--vitesse` compte les instructions d'une réponse de l'IA.
 """
 import hashlib
 import multiprocessing
 import struct
 import sys
 
-from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_INTR, UC_MODE_MCLASS, UC_MODE_THUMB, Uc
+from unicorn import (
+    UC_ARCH_ARM,
+    UC_HOOK_BLOCK,
+    UC_HOOK_CODE,
+    UC_HOOK_INTR,
+    UC_MODE_MCLASS,
+    UC_MODE_THUMB,
+    Uc,
+)
 from unicorn.arm_const import (
     UC_ARM_REG_C1_C0_2,
     UC_ARM_REG_FPEXC,
@@ -56,6 +65,8 @@ SESSIONS = [
     "xp9-xp7+3xp5-x+1!vv>!>>!=====",
 ]
 
+SPEED = "x!>!===="
+
 
 class Calculator:
     def __init__(self, data, keys):
@@ -88,6 +99,27 @@ class Calculator:
             raise RuntimeError(f"Fermée trop tôt : il restait {''.join(self.keys)}")
         stack = self.uc.mem_read(STACK, STACK_SIZE)
         return len(stack) - next(i for i, b in enumerate(stack) if b != UNUSED[0])
+
+    def count_instructions(self):
+        """Compte les passages dans chaque bloc ; `instructions` fait le total."""
+        self.blocks = blocks = {}
+
+        def block(uc, address, size, _):
+            key = address, size
+            blocks[key] = blocks.get(key, 0) + 1
+
+        self.uc.hook_add(UC_HOOK_BLOCK, block)
+
+    def instructions(self):
+        total = 0
+        for (address, size), passes in self.blocks.items():
+            at, count = 0, 0
+            while at < size:
+                high = self.uc.mem_read(address + at + 1, 1)[0] >> 3
+                at += 4 if high >= 0b11101 else 2
+                count += 1
+            total += count * passes
+        return total
 
     def record(self, line):
         self.screen.append(line)
@@ -131,10 +163,17 @@ class Calculator:
 def play(keys):
     with open(sys.argv[1], "rb") as file:
         calculator = Calculator(file.read(), keys)
+    if "--vitesse" in sys.argv:
+        calculator.count_instructions()
+        calculator.run()
+        return calculator.instructions()
     return calculator.run(), calculator.log.hexdigest()
 
 
 if __name__ == "__main__":
+    if "--vitesse" in sys.argv:
+        print(f"{play(SPEED) / 1e6:.0f} millions d'instructions : {SPEED}")
+        sys.exit()
     with multiprocessing.Pool() as pool:
         results = pool.map(play, SESSIONS, chunksize=1)
     for keys, (stack, log) in zip(SESSIONS, results):

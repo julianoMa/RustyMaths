@@ -216,6 +216,7 @@ impl Workspace {
 
     /// Étudie `expr` sur `interval` ("a,b", ou vide pour tous les réels) et
     /// remplit le tableau. La mémoire doit venir d'être initialisée.
+    #[inline(never)]
     pub fn study(&mut self, kind: Kind, expr: &[u8], interval: &[u8]) -> Result<(), Error> {
         self.table.len = 0;
         self.table.kind = kind;

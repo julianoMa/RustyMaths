@@ -61,6 +61,7 @@ jobs:
           npx --yes -- nwlink@1.0.0 nwa-elf rustymaths.nwa app.elf
           python3 -m venv venv && venv/bin/pip install --quiet unicorn==2.1.4
           venv/bin/python outils/emuler.py app.bin | tee essai.txt
+          venv/bin/python outils/emuler.py app.bin --vitesse | tee -a essai.txt
           fichier=$(stat -c %s rustymaths.nwa)
           calculatrice=$(stat -c %s app.bin)
           memoire=$((0x$(nm app.elf | awk '$3 == "_heap_start" { print $1 }') - 0x20000000))

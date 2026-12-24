@@ -62,6 +62,8 @@ fn same(a: Num, b: Num) -> Option<bool> {
 
 impl Workspace {
     /// Dérivée exacte de `expr`. La mémoire doit venir d'être initialisée.
+    // À part, comme `check` : sinon leurs piles s'ajoutent dans l'application.
+    #[inline(never)]
     pub fn derivative<const N: usize>(
         &mut self,
         expr: &[u8],
@@ -77,6 +79,7 @@ impl Workspace {
     }
 
     /// Vérifie une réponse. La mémoire doit venir d'être initialisée.
+    #[inline(never)]
     pub fn check(&mut self, task: Task, expr: &[u8], point: &[u8], answer: &[u8]) -> Verdict {
         let Ok(f) = self.exprs.parse(expr) else { return Verdict::Unsure };
         let answer = trim(answer);
