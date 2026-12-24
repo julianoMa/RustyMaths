@@ -57,6 +57,39 @@ const [page_pc, dossier] = process.argv.slice(2);
   await page.keyboard.up("ArrowRight");
   await ecran("zoom");
 
+  // Inéquation, tangente et nombres complexes, chacun dans une application neuve.
+  const relancer = async () => {
+    await clic(6);
+    await page.waitForFunction(() => app);
+  };
+  await relancer();
+  await page.keyboard.type("x^2-5x+6");
+  await touches("Enter", "ArrowDown", "ArrowDown", "ArrowDown", "Enter");
+  await ecran("inequation-saisie");
+  await touches("Enter");
+  await ecran("inequation");
+  await relancer();
+  await page.keyboard.type("x^3-3x+1");
+  await touches("Enter", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowRight", "Enter", "2", "Enter");
+  await ecran("tangente");
+  await touches("Enter");
+  await ecran("tangente-courbe");
+  await relancer();
+  await page.keyboard.type("x+*2");
+  await touches("Enter", "Enter");
+  await ecran("faute");
+  await relancer();
+  await page.keyboard.type("(1+2i)/(3-i)");
+  await ecran("complexe-saisie");
+  await touches("Enter");
+  await ecran("complexe");
+  await touches(...Array(12).fill("ArrowDown"));
+  await ecran("complexe-formes");
+  await relancer();
+  await page.keyboard.type("x^2+x+1");
+  await touches("Enter", "ArrowDown", "Enter");
+  await ecran("racines-complexes");
+
   // Une primitive confiée à l'IA, à la souris. Home relance l'application.
   const [HOME, X, TAN, FERMANTE, EXE] = [6, 14, 26, 34, 52];
   await clic(HOME);
