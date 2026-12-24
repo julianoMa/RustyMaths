@@ -199,7 +199,8 @@ impl Workspace {
         Ok(points)
     }
 
-    pub(super) fn check_solutions(&mut self, f: Id, answer: &[u8]) -> Result<Verdict, Error> {
+    /// Vérifie les solutions données, sans chercher s'il en manque.
+    pub(super) fn check_listed(&mut self, f: Id, answer: &[u8]) -> Result<Verdict, Error> {
         let general = answer.contains(&b'k');
         if answer != NONE {
             for part in answer.split(|&c| c == b',') {
@@ -222,7 +223,15 @@ impl Workspace {
                 }
             }
         }
+        Ok(Verdict::Right)
+    }
 
+    fn check_solutions(&mut self, f: Id, answer: &[u8]) -> Result<Verdict, Error> {
+        let verdict = self.check_listed(f, answer)?;
+        if verdict != Verdict::Right {
+            return Ok(verdict);
+        }
+        let general = answer.contains(&b'k');
         let points = self.find_zeros(f)?;
         for &p in points.as_slice() {
             let y = self.exprs.eval(f, p.num());

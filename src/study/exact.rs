@@ -51,7 +51,8 @@ impl Workspace {
         // Le texte affiché est relu et vérifié, comme une réponse de l'IA.
         let verdict = match task {
             Task::Derive | Task::Primitive => self.check_function(task, f, out.as_bytes()),
-            Task::Solve => self.check_solutions(f, out.as_bytes())?,
+            // La recherche vient de donner toutes les solutions.
+            Task::Solve => self.check_listed(f, out.as_bytes())?,
             Task::Limit => Verdict::Right,
         };
         match verdict {
