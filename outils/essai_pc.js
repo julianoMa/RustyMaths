@@ -115,17 +115,33 @@ const [page_pc, dossier] = process.argv.slice(2);
   await page.keyboard.type("1/(1+1/(x+1))");
   await ecran("fraction-double");
 
-  // Une primitive confiée à l'IA, à la souris. Home relance l'application.
+  // Une primitive confiée à l'IA, qui se trompe : la réponse reste cachée.
+  await relancer();
+  await page.keyboard.type("lx)/(x+1)");
+  await touches("Enter", "ArrowRight");
+  await ecran("ia-saisie");
+  const debut = Date.now();
+  await touches("Enter");
+  console.log(`Réponse de l'IA : ${Date.now() - debut} ms`);
+  await ecran("ia");
+
+  // Une primitive qui ne s'écrit pas, à la souris. Home relance l'application.
   const [HOME, X, TAN, FERMANTE, EXE] = [6, 14, 26, 34, 52];
   await clic(HOME);
   await page.waitForFunction(() => app);
   for (const touche of [X, TAN, X, FERMANTE, EXE]) await clic(touche);
   await touches("ArrowRight");
   await ecran("souris");
-  const debut = Date.now();
   await clic(EXE);
-  console.log(`Réponse de l'IA : ${Date.now() - debut} ms`);
-  await ecran("ia");
+  await ecran("sans-primitive");
+  // À la place, l'intégrale entre deux bornes ; tan n'est pas définie en π/2.
+  await clic(EXE);
+  await page.keyboard.type("0,1");
+  await ecran("bornes");
+  await touches("Enter");
+  await ecran("integrale");
+  await touches("v", "Backspace", "2", "Enter");
+  await ecran("integrale-impossible");
   await touches("b");
   await ecran("sombre");
 

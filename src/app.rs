@@ -44,6 +44,7 @@ enum Field {
     Function,
     Point,
     Interval,
+    Bounds,
     Right,
     Complex,
 }
@@ -85,9 +86,12 @@ enum Screen {
     Computing,
     /// Sans verdict quand l'IA n'a pas pu répondre.
     Answer(Text<168>, Option<Verdict>),
-    /// Aucune réponse : celle de l'IA est fausse, ou, si c'est vrai, il est démontré que la
-    /// primitive ne s'écrit pas avec les fonctions usuelles.
-    NoAnswer(bool),
+    /// Aucune réponse : celle de l'IA est fausse, ou `impossible` dit pourquoi.
+    NoAnswer,
+    /// Faute de primitive : saisie des bornes d'une intégrale, puis sa valeur approchée ou
+    /// ce qui empêche de la calculer.
+    Bounds,
+    Integral(Result<Text<16>, &'static str>),
     /// Étapes de la réponse, à partir de la ligne donnée. Elles sont dans `memory`.
     Steps(usize, Text<168>, Option<Verdict>),
     /// Réponse et méthode sur le même écran, à partir de la ligne donnée.
@@ -146,6 +150,10 @@ pub struct App<'a> {
     expr: Input<64>,
     point: Input<16>,
     interval: Input<24>,
+    /// Bornes d'une intégrale.
+    bounds: Input<24>,
+    /// Il est démontré que la primitive ne s'écrit pas avec les fonctions usuelles.
+    impossible: bool,
     /// Signe et second membre d'une inéquation ; vide, il vaut 0.
     relation: usize,
     right: Input<32>,
@@ -170,6 +178,8 @@ impl<'a> App<'a> {
             expr: Input::default(),
             point: Input::default(),
             interval: Input::default(),
+            bounds: Input::default(),
+            impossible: false,
             relation: 0,
             right: Input::default(),
             complex: Input::default(),
@@ -252,6 +262,11 @@ impl<'a> App<'a> {
         self.needs_point() || self.question() == Question::Inequality
     }
 
+    /// Sans primitive, on propose une valeur approchée de l'intégrale.
+    fn has_integral(&self) -> bool {
+        self.question() == Question::Ask(Task::Primitive)
+    }
+
     fn needs_point(&self) -> bool {
         matches!(self.question(), Question::Ask(Task::Limit) | Question::Tangent)
     }
@@ -319,13 +334,27 @@ impl<'a> App<'a> {
                 self.screen = match field {
                     Field::Function => Screen::Home,
                     Field::Complex => Screen::Complex(""),
+                    Field::Bounds => Screen::Bounds,
                     _ => Screen::Detail,
                 };
                 if !enter && !pressed.contains(Key::Back) {
                     self.handle(pressed);
                 }
             }
-            Screen::Answer(..) | Screen::NoAnswer(_) | Screen::Error(_) => {
+            Screen::NoAnswer if self.has_integral() && (enter || pressed.contains(Key::Var)) => {
+                self.screen = Screen::Bounds;
+            }
+            Screen::Bounds => {
+                if pressed.contains(Key::Back) {
+                    self.screen = Screen::NoAnswer;
+                } else if !enter {
+                    edit(&mut self.bounds, pressed);
+                } else if !self.bounds.is_empty() {
+                    self.compute_integral();
+                }
+            }
+            Screen::Integral(_) if pressed.contains(Key::Var) => self.screen = Screen::Bounds,
+            Screen::Answer(..) | Screen::NoAnswer | Screen::Integral(_) | Screen::Error(_) => {
                 if enter || pressed.contains(Key::Back) {
                     self.screen = Screen::Home;
                 } else {
@@ -606,6 +635,24 @@ impl<'a> App<'a> {
         };
     }
 
+    fn compute_integral(&mut self) {
+        let work = self.memory.new_workspace();
+        if let Some(Mistake { at, message }) = work.bounds_mistake(self.bounds.as_bytes()) {
+            self.bounds.move_to(at);
+            self.screen = Screen::Mistake(Field::Bounds, message);
+            return;
+        }
+        self.screen = Screen::Computing;
+        self.draw();
+        let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
+        let value = work.integral(self.expr.as_bytes(), self.bounds.as_bytes());
+        self.stopped = work.is_stopped();
+        self.screen = match self.stopped {
+            true => Screen::Bounds,
+            false => Screen::Integral(value.map_err(Error::message)),
+        };
+    }
+
     fn compute(&mut self) {
         let detail = matches!(self.screen, Screen::Detail);
         if let Some(screen) = self.find_mistake() {
@@ -690,15 +737,16 @@ impl<'a> App<'a> {
             // Trop compliqué pour le calcul.
             Err(_) => None,
         };
+        self.impossible = false;
         if task == Task::Primitive {
             // L'IA ne trouverait rien de juste.
             let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
-            let impossible = work.has_no_primitive(expr);
+            self.impossible = work.has_no_primitive(expr);
             if work.is_stopped() {
                 return None;
             }
-            if impossible {
-                return Some(Screen::NoAnswer(true));
+            if self.impossible {
+                return Some(Screen::NoAnswer);
             }
         }
         // L'IA connaît peut-être une forme exacte.
@@ -728,7 +776,9 @@ impl<'a> App<'a> {
                 Screen::Answer(rounded, Some(Verdict::Rounded))
             }
             // Une réponse fausse ne sert à rien.
-            _ if verdict == Some(Verdict::Wrong) => Screen::NoAnswer(false),
+            _ if verdict == Some(Verdict::Wrong) => Screen::NoAnswer,
+            // Trop long pour l'IA, mais pas pour une intégrale.
+            _ if verdict.is_none() && task == Task::Primitive => Screen::NoAnswer,
             _ => Screen::Answer(answer, verdict),
         })
     }
@@ -794,11 +844,17 @@ impl<'a> App<'a> {
                 }
                 self.draw_result_help(has_steps);
             }
-            &Screen::NoAnswer(impossible) => {
+            Screen::NoAnswer => {
                 ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
-                self.draw_no_answer(impossible);
-                self.draw_result_help(false);
+                self.draw_no_answer();
+                if self.has_integral() {
+                    ui::help("EXE : intégrale", "", "Retour : fermer");
+                } else {
+                    self.draw_result_help(false);
+                }
             }
+            Screen::Bounds => self.draw_bounds(),
+            Screen::Integral(value) => self.draw_integral(value),
             &Screen::Steps(top, ..) => {
                 if let Some(work) = self.memory.workspace() {
                     steps_view::draw(work, top, "", "Retour : réponse");
@@ -962,6 +1018,7 @@ impl<'a> App<'a> {
             Field::Function => "f(x) =",
             Field::Point => self.point_label(),
             Field::Interval => "Bornes de l'intervalle, a,b",
+            Field::Bounds => "Bornes de l'intégrale, a,b",
             Field::Right => "Second membre",
             Field::Complex => "z =",
         };
@@ -971,6 +1028,7 @@ impl<'a> App<'a> {
             Field::Function => ui::field(&self.expr, TOP, true),
             Field::Point => ui::field(&self.point, TOP, true),
             Field::Interval => ui::field(&self.interval, TOP, true),
+            Field::Bounds => ui::field(&self.bounds, TOP, true),
             Field::Right => ui::field(&self.right, TOP, true),
             Field::Complex => ui::field(&self.complex, TOP, true),
         };
@@ -1038,9 +1096,14 @@ impl<'a> App<'a> {
         }
     }
 
-    fn draw_no_answer(&self, impossible: bool) {
+    fn draw_no_answer(&self) {
         let Question::Ask(task) = self.question() else { return };
-        if impossible {
+        if self.has_integral() {
+            small("À la place, EXE donne une valeur", 16, 142, MUTED, BACKGROUND);
+            small("approchée de l'intégrale de f entre", 16, 160, MUTED, BACKGROUND);
+            small("deux nombres.", 16, 178, MUTED, BACKGROUND);
+        }
+        if self.impossible && task == Task::Primitive {
             let lines = [
                 "Elle existe, mais ne s'écrit pas avec",
                 "les fonctions usuelles : ln, exp, sin,",
@@ -1060,6 +1123,41 @@ impl<'a> App<'a> {
         };
         rect(8, 56, ui::WIDTH - 16, 40, SELECTED);
         small(message, 16, 69, TEXT, SELECTED);
+    }
+
+    fn draw_bounds(&self) {
+        ui::formula("f(x)=", self.expr.as_bytes(), ui::TOP + 1, 55, ui::WIDTH - 8);
+        small("Bornes de l'intégrale, a,b", 10, 58, MUTED, BACKGROUND);
+        ui::field(&self.bounds, 76, true);
+        small("Exemples : 0,1 ou -1,π/4", 10, 120, MUTED, BACKGROUND);
+        small("f doit être définie entre a et b.", 10, 138, MUTED, BACKGROUND);
+        ui::help("EXE : calculer", "", "Retour : annuler");
+    }
+
+    fn draw_integral(&self, value: &Result<Text<16>, &'static str>) {
+        ui::formula("f(x)=", self.expr.as_bytes(), ui::TOP + 1, 55, ui::WIDTH - 8);
+        rect(8, 56, ui::WIDTH - 16, 116, PANEL);
+        frame(8, 56, ui::WIDTH - 16, 116, ui::LINE);
+        small("Intégrale de f entre", 16, 64, MUTED, PANEL);
+        let bounds = self.bounds.as_bytes();
+        let comma = bounds.iter().position(|&c| c == b',').unwrap_or(0);
+        let end = ui::math(&bounds[..comma], 16, 84, false, TEXT, PANEL);
+        let end = small(" et ", end, 84, MUTED, PANEL);
+        ui::math(bounds.get(comma + 1..).unwrap_or(b""), end, 84, false, TEXT, PANEL);
+        let (message, color, tint) = match value {
+            Ok(value) => {
+                let mut text = Text::<17>::new();
+                text.push(b"~");
+                text.push(value.as_bytes());
+                ui::paragraph(text.as_bytes(), 116, 168, PANEL);
+                ("Valeur approchée, sans l'IA", ui::UP, ui::UP_TINT)
+            }
+            Err(message) => (*message, ui::DOWN, ui::DOWN_TINT),
+        };
+        rect(8, 180, ui::WIDTH - 16, 32, tint);
+        rect(8, 180, 4, 32, color);
+        small(message, 20, 189, color, tint);
+        ui::help("Var : bornes", "", "Retour : fermer");
     }
 
     fn draw_result_help(&self, has_steps: bool) {

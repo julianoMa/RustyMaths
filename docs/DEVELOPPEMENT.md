@@ -79,6 +79,7 @@ fichier et la place prise sur la calculatrice. Pour le refaire avec un `rustymat
 - `src/study/steps/inequality.rs` : inéquations, d'après le tableau de signe
 - `src/study/steps/tangent.rs` : tangente en un point
 - `src/study/steps/complex.rs` : calculs avec i, formes et racines complexes
+- `src/study/integral.rs` : valeur approchée d'une intégrale
 - `src/study/mistake.rs` : fautes de saisie, et où elles sont
 - `src/study/check.rs` : vérification des réponses de l'IA
 - `src/expr.rs` : lecture, dérivation et évaluation des expressions

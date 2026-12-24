@@ -44,7 +44,7 @@ fn calculs() {
     for expr in EXPRS.map(str::as_bytes) {
         for limit in [0, 1, 2, 5, 11, 23, 60] {
             let mut out = Text::<168>::new();
-            for action in 0..8 {
+            for action in 0..10 {
                 start(limit);
                 let work = memory.new_workspace().stop_when(stop);
                 match action {
@@ -55,6 +55,8 @@ fn calculs() {
                     4 => drop(work.tangent(expr, b"2")),
                     5 => drop(work.inequality(expr, Relation::Less, b"x")),
                     6 => drop(work.check(Task::Solve, expr, b"", b"0,1")),
+                    7 => drop(work.integral(expr, b"0.1,30")),
+                    8 => drop(work.has_no_primitive(expr)),
                     _ => drop(work.explain(Task::Solve, expr, b"", b"0,1")),
                 }
                 assert_eq!(work.is_stopped(), CALLS.get() > limit);

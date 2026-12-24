@@ -14,6 +14,7 @@ use crate::text::Text;
 
 mod check;
 mod exact;
+mod integral;
 mod mistake;
 mod steps;
 pub use check::Verdict;
@@ -47,6 +48,10 @@ pub enum Error {
     Zero,
     /// Calcul sans résultat, comme la racine d'un négatif.
     Domain,
+    /// f n'est pas définie entre les deux bornes d'une intégrale.
+    Gap,
+    /// Une intégrale dont les chiffres ne seraient pas sûrs.
+    Imprecise,
 }
 
 impl Error {
@@ -63,6 +68,8 @@ impl Error {
             Error::Corner => "Pas de tangente : f n'est pas dérivable",
             Error::Zero => "On ne peut pas diviser par zéro",
             Error::Domain => "√, ln, sin... : seulement sur un réel",
+            Error::Gap => "f n'est pas définie sur tout l'intervalle",
+            Error::Imprecise => "Trop imprécis : rapproche les bornes",
         }
     }
 }

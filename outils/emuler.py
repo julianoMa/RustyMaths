@@ -73,6 +73,11 @@ SESSIONS = [
     # Une primitive qui ne s'écrit pas avec les fonctions usuelles.
     "xtx)!>!====",
     "e-xp2)*cx)!>!====",
+    # Sa valeur approchée entre deux bornes, corrigées, puis hors du domaine de f.
+    "xtx)!>!!0,1!====",
+    "xtx)!>!!0,V!======",
+    "xtx)!>!!0,2!V=====",
+    "rxp3+1)!>!!2,0!====",
     # Étapes de calcul, jusqu'en bas.
     "xp2*exp3x)!!!vvvvvvvv^=====",
     "xp3-6xp2+11x-6!v!!vvvvvvvvvvvvvv=====",
@@ -112,6 +117,7 @@ SESSIONS = [
     # Calculs arrêtés : par l'IA, sans elle, un tableau et une inéquation, puis recommencés.
     "lx)/(x+1)!2#2====",
     "tx)-1!3#3====",
+    "e-xp2)!>!!0,99!#!====",
     "tx)+1/(x-1)!6#5#7!#!====",
     # Fractions modifiées au milieu, et une expression qui défile.
     "1/(1/(1/x+1)+2)<<<<<<<<<<<x>>>>>>!!====",
@@ -124,7 +130,7 @@ SESSIONS = [
 
 # Une primitive par l'IA, une autre et une équation sans elle, un tableau et sa courbe,
 # la même avec 8 flèches, puis avec deux zooms.
-SPEEDS = ["lx)/(x+1)!>!====", "xp2*sx)!>!====", "tx)-1!v!====", "sx)+x!vv>!!=====", "sx)+x!vv>!!>>>><<<<=====", "sx)+x!vv>!!++======"]
+SPEEDS = ["lx)/(x+1)!>!====", "xp2*sx)!>!====", "tx)-1!v!====", "xtx)!>!!0,1!====", "sx)+x!vv>!!=====", "sx)+x!vv>!!>>>><<<<=====", "sx)+x!vv>!!++======"]
 
 
 class Calculator:

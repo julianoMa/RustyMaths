@@ -90,6 +90,10 @@ Le curseur y est déjà : tape la suite ou efface.
 encore sur `EXE`. Les flèches `↑` et `↓` font défiler les étapes. Si `EXE : étapes` ne
 s'affiche pas en bas de l'écran, l'application n'a pas de méthode claire à montrer.
 
+**Calculer une intégrale.** Quand l'application ne trouve pas de primitive, appuie sur `EXE` et
+tape deux bornes, comme `0,1` : elle donne une valeur approchée de l'intégrale. Il faut que la
+fonction soit définie partout entre les deux.
+
 **Résoudre une inéquation.** Choisis `Inéquation`, puis `<`, `≤`, `>` ou `≥` avec `↑` et `↓`.
 Tape le second membre, avec ou sans `x`, ou laisse vide pour comparer à 0. `EXE` donne les
 solutions, puis le tableau de signe qui les justifie.
@@ -176,6 +180,8 @@ eux quand la calculatrice est réinitialisée. S'il n'y a plus de place, rien n'
 - **Certaines primitives ne s'écrivent pas** avec les fonctions du lycée : c'est démontré pour
   `x*tan(x)`, `exp(x^2)` ou `sin(x)/x`. L'application le dit pour les formes les plus connues,
   sans demander à l'IA.
+- **La valeur approchée d'une intégrale** est calculée sans l'IA. Si ses chiffres ne sont pas
+  sûrs, ou si la fonction n'est pas définie sur tout l'intervalle, l'application n'en donne pas.
 
   Ces calculs s'appuient sur des valeurs approchées : c'est très fiable, mais ce n'est pas une
   démonstration.
