@@ -84,6 +84,7 @@ fichier et la place prise sur la calculatrice. Pour le refaire avec un `rustymat
 - `src/eadk.rs` : appels système de la calculatrice
 - `src/pc.rs`, `pc/page.html` : les mêmes appels pour la version PC, et sa page
 - `outils/page_pc.py` : réunit la version PC en un seul fichier
+- `outils/essai_pc.js` : essai de la version PC dans Chrome
 - `outils/police.py` : dessine `pc/police.bin`, tirée de Source Code Pro (licence OFL)
 - `assets/icon.png` : icône en pixel art, 55 x 56
 

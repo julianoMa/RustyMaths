@@ -98,6 +98,15 @@ jobs:
         run: |
           cargo build --release --locked --target wasm32-unknown-unknown
           python3 outils/page_pc.py target/wasm32-unknown-unknown/release/rustymaths.wasm rustymaths-pc.html
+      - name: Essayer dans Chrome
+        shell: bash
+        run: |
+          npm install --no-save --silent playwright-core@1.56.1
+          node outils/essai_pc.js rustymaths-pc.html captures
+      # Dans le journal, en base64 : les images de l'essai, pour voir les écrans.
+      - name: Montrer les captures
+        if: ${{ !cancelled() }}
+        run: for f in captures/*.png; do echo "CAPTURE $f $(base64 -w0 "$f")"; done
       - uses: actions/upload-artifact@v7
         with:
           path: rustymaths-pc.html
