@@ -21,6 +21,7 @@ Tape une fonction, choisis une question, et RustyMaths te donne :
 
 - sa **dérivée**, une **primitive**, les solutions de **f(x) = 0** ou une **limite** ;
 - les solutions d'une **inéquation**, comme `x²-4 ≥ x`, sous forme d'intervalles ;
+- l'équation d'une **tangente**, tracée sur la courbe ;
 - son **tableau de signe** ou son **tableau de variation**, avec les valeurs ;
 - sa **courbe**, avec les points importants : tu peux zoomer et t'y déplacer ;
 - les **étapes du calcul**, avec les règles utilisées.
@@ -86,6 +87,9 @@ s'affiche pas en bas de l'écran, l'application n'a pas de méthode claire à mo
 **Résoudre une inéquation.** Choisis `Inéquation`, puis `<`, `≤`, `>` ou `≥` avec `↑` et `↓`.
 Tape le second membre, avec ou sans `x`, ou laisse vide pour comparer à 0. `EXE` donne les
 solutions, puis le tableau de signe qui les justifie.
+
+**Trouver une tangente.** Choisis `Tangente` et tape l'abscisse du point, comme `2` ou `π/4`.
+L'équation s'affiche avec le calcul, puis `EXE` trace la tangente en vert sur la courbe.
 
 **Reprendre une fonction.** Sur le champ `f(x)`, la flèche `↑` ouvre l'historique des sept
 dernières fonctions étudiées.

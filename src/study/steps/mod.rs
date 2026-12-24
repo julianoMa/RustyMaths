@@ -20,8 +20,10 @@ mod inequality;
 mod limit;
 mod primitive;
 mod solve;
+mod tangent;
 
 pub use inequality::Relation;
+pub use tangent::Tangent;
 
 const MAX_LINES: usize = 90;
 const MAX_TEXT: usize = 4000;

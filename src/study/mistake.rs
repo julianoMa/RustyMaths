@@ -47,6 +47,11 @@ impl Workspace {
         }
     }
 
+    /// La faute dans un nombre, qui ne peut pas être infini.
+    pub fn number_mistake(&mut self, text: &[u8]) -> Option<Mistake> {
+        self.mistake(text).or_else(|| self.bound_mistake(text))
+    }
+
     /// La faute dans un intervalle comme `0,5` ; vide, il convient.
     pub fn interval_mistake(&mut self, text: &[u8]) -> Option<Mistake> {
         if text.is_empty() {

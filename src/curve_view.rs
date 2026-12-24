@@ -1,6 +1,6 @@
 //! Courbe de la fonction étudiée, en plein écran ou sous un tableau de signe.
 use rustymaths::label;
-use rustymaths::study::{Column, Kind, Mark, Table, Trace, Value, Workspace, Zone};
+use rustymaths::study::{Column, Kind, Mark, Table, Tangent, Trace, Value, Workspace, Zone};
 
 use crate::table_view;
 use crate::ui::{
@@ -269,15 +269,68 @@ pub struct View {
     pub moved: bool,
     /// Abscisse du curseur libre. Sans lui, on passe d'une colonne du tableau à l'autre.
     pub free: Option<f64>,
+    /// Tangente à dessiner avec la courbe.
+    pub tangent: Option<Tangent>,
 }
 
 impl View {
-    pub const EMPTY: Self =
-        Self { low: 0.0, scale: 1.0, zoom: 0, revision: 0, moved: false, free: None };
+    pub const EMPTY: Self = Self {
+        low: 0.0,
+        scale: 1.0,
+        zoom: 0,
+        revision: 0,
+        moved: false,
+        free: None,
+        tangent: None,
+    };
 
     pub fn new(table: &Table) -> Self {
         let (low, high) = window(table);
         Self { low, scale: (high - low) / (WIDTH - 1) as f64, ..Self::EMPTY }
+    }
+
+    /// Cadre la courbe autour du point de contact, et y place le curseur libre.
+    pub fn around(work: &mut Workspace, line: Tangent) -> Self {
+        let (low, high) = window(work.table());
+        let half = ((high - low) / 4.0).clamp(1.5, 4.0);
+        let scale = 2.0 * half / (WIDTH - 1) as f64;
+        let low = line.at - half;
+        let view = Self { low, scale, free: Some(line.at), tangent: Some(line), ..Self::EMPTY };
+        view.sample(work, 0, WIDTH);
+        // La hauteur est celle de la moitié du milieu, sans ses valeurs extrêmes.
+        let mut count = 0;
+        for px in WIDTH / 4..WIDTH * 3 / 4 {
+            let y = work.traces[FULL].values[px as usize];
+            if y.is_finite() {
+                work.sorted[count] = y;
+                count += 1;
+            }
+        }
+        sort(&mut work.sorted[..count]);
+        let point = line.value as f32;
+        let (mut low, mut high) = (point, point);
+        if count > 0 {
+            low = low.min(work.sorted[count / 10]);
+            high = high.max(work.sorted[count - 1 - count / 10]);
+        }
+        for x in [line.at - half / 3.0, line.at + half / 3.0] {
+            if let Some(y) = line.y(x) {
+                (low, high) = (low.min(y as f32), high.max(y as f32));
+            }
+        }
+        let span = high - low;
+        if low > 0.0 && low < span {
+            low = 0.0;
+        }
+        if high < 0.0 && -high < span {
+            high = 0.0;
+        }
+        let margin = span * 0.15;
+        let margin = if margin > point.abs() * 1e-5 { margin } else { 1.0 };
+        let trace = &mut work.traces[FULL];
+        (trace.low, trace.high) = (low - margin, high + margin);
+        trace.first = Some(0);
+        view
     }
 
     fn x_at(&self, px: i32) -> f64 {
@@ -315,9 +368,14 @@ impl View {
         if !self.moved {
             return;
         }
-        // La courbe sera recalculée au prochain dessin.
-        work.traces[FULL].first = None;
-        let start = Self::new(work.table());
+        let start = match self.tangent {
+            Some(line) => Self::around(work, line),
+            None => {
+                // La courbe sera recalculée au prochain dessin.
+                work.traces[FULL].first = None;
+                Self::new(work.table())
+            }
+        };
         let free = self.free.map(|x| start.neat(start.px(x).clamp(0, WIDTH - 1)));
         *self = Self { free, revision: self.revision.wrapping_add(1), ..start };
     }
@@ -480,6 +538,11 @@ fn draw_detail(work: &mut Workspace, selected: usize, view: &View) {
     }
     let end = small("x = ", 10, TOP + 18, TEXT, PANEL);
     small(label::rounded(x).as_str(), end, TOP + 18, TEXT, PANEL);
+    if let Some(y) = view.tangent.and_then(|line| line.y(x)) {
+        let y = if libm::fabs(y) < 1e-12 * height { 0.0 } else { y };
+        let end = small("T(x) ≈ ", 165, TOP + 34, ui::TANGENT, PANEL);
+        small(label::rounded(y).as_str(), end, TOP + 34, ui::TANGENT, PANEL);
+    }
     match y {
         Some(y) => {
             // Un zéro à l'arrondi près.
@@ -502,6 +565,27 @@ fn draw_detail(work: &mut Workspace, selected: usize, view: &View) {
                 PANEL,
             );
         }
+    }
+}
+
+/// Dessine la tangente dans une bande de la courbe.
+fn draw_line(line: Tangent, samples: &Samples, view: &View, (from, to): Strip) {
+    if line.slope.is_none() {
+        let x = view.px(line.at);
+        let (left, right) = (x.max(from), (x + 2).min(to));
+        rect(left, AREA.top, right - left, AREA.bottom - AREA.top, ui::TANGENT);
+        return;
+    }
+    let y_at = |px: i32| line.y(view.x_at(px)).unwrap_or(0.0) as f32;
+    // Le trait de la colonne précédente déborde d'un pixel.
+    for x in from - 1..to {
+        let (a, b) = (y_at(x - 1), y_at(x));
+        if (a > samples.high && b > samples.high) || (a < samples.low && b < samples.low) {
+            continue;
+        }
+        let (a, b) = (samples.y(a), samples.y(b));
+        let (left, right) = (x.max(from), (x + 2).min(to));
+        rect(left, a.min(b), right - left, (a - b).abs() + 2, ui::TANGENT);
     }
 }
 
@@ -547,6 +631,9 @@ fn plot(work: &mut Workspace, selected: usize, view: &View, strip: Strip) {
     }
     if let Some(x) = focus {
         dashes(x, ui::ACCENT);
+    }
+    if let Some(line) = view.tangent {
+        draw_line(line, &samples, view, strip);
     }
     samples.draw(work, strip, x_at);
 

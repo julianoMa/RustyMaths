@@ -58,6 +58,7 @@ pub const UP: Color = Color::new((20, 92, 190), (120, 176, 255));
 pub const UP_TINT: Color = Color::new((226, 238, 253), (28, 44, 76));
 pub const DOWN: Color = ACCENT;
 pub const DOWN_TINT: Color = Color::new((253, 232, 222), (70, 40, 30));
+pub const TANGENT: Color = Color::new((24, 128, 72), (112, 214, 152));
 const BAR: Color = Color::new((27, 34, 56), (44, 52, 82));
 const BAR_TEXT: Color = Color::new((255, 255, 255), (255, 255, 255));
 const BAR_ACCENT: Color = Color::new((255, 178, 130), (255, 178, 130));

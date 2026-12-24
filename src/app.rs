@@ -36,6 +36,7 @@ enum Question {
     Ask(Task),
     Study(Kind),
     Inequality,
+    Tangent,
 }
 
 /// Champ où se trouve une faute de saisie.
@@ -55,7 +56,7 @@ struct Tile {
 }
 
 /// Grille de deux colonnes, ligne par ligne.
-static TILES: [Tile; 7] = [
+static TILES: [Tile; 8] = [
     Tile { question: Question::Ask(Task::Derive), name: "Dérivée", hint: "f'(x)" },
     Tile { question: Question::Ask(Task::Primitive), name: "Primitive", hint: "∫f(x)" },
     Tile { question: Question::Ask(Task::Solve), name: "Équation", hint: "f(x)=0" },
@@ -63,6 +64,7 @@ static TILES: [Tile; 7] = [
     Tile { question: Question::Study(Kind::Sign), name: "Signe", hint: "+ 0 -" },
     Tile { question: Question::Study(Kind::Variation), name: "Variations", hint: "" },
     Tile { question: Question::Inequality, name: "Inéquation", hint: "f(x)<k" },
+    Tile { question: Question::Tangent, name: "Tangente", hint: "en x=a" },
 ];
 
 enum Screen {
@@ -209,7 +211,11 @@ impl<'a> App<'a> {
 
     /// Faut-il le demander avant de calculer ?
     fn asks_first(&self) -> bool {
-        matches!(self.question(), Question::Ask(Task::Limit) | Question::Inequality)
+        self.needs_point() || self.question() == Question::Inequality
+    }
+
+    fn needs_point(&self) -> bool {
+        matches!(self.question(), Question::Ask(Task::Limit) | Question::Tangent)
     }
 
     // --- Clavier ---
@@ -242,7 +248,9 @@ impl<'a> App<'a> {
                 }
             }
             Screen::Report(top) => {
-                if enter {
+                if enter && self.question() == Question::Tangent {
+                    self.open_tangent();
+                } else if enter {
                     self.open_table();
                 } else if pressed.contains(Key::Back) {
                     self.screen = Screen::Home;
@@ -313,7 +321,7 @@ impl<'a> App<'a> {
         } else if pressed.contains(Key::Left) {
             self.tile -= self.tile % 2;
         } else if pressed.contains(Key::Right) {
-            self.tile = (self.tile | 1).min(TILES.len() - 1);
+            self.tile |= 1;
         } else {
             self.type_in(pressed);
         }
@@ -322,8 +330,7 @@ impl<'a> App<'a> {
     fn handle_detail(&mut self, pressed: Keys, enter: bool) {
         let question = self.question();
         if enter {
-            // Une limite a besoin d'un point.
-            if question != Question::Ask(Task::Limit) || !self.point.is_empty() {
+            if !self.needs_point() || !self.point.is_empty() {
                 self.compute();
             }
         } else if pressed.contains(Key::Back) {
@@ -407,13 +414,23 @@ impl<'a> App<'a> {
         }
     }
 
+    fn open_tangent(&mut self) {
+        if let Some(work) = self.memory.workspace() {
+            if let Some(line) = work.line {
+                self.view = View::around(work, line);
+                self.screen = Screen::Curve(0);
+            }
+        }
+    }
+
     fn handle_curve(&mut self, column: usize, pressed: Keys) {
         let moved = self.browse(column, pressed);
+        let tangent = self.question() == Question::Tangent;
         let Some(work) = self.memory.workspace() else { return };
         let view = &mut self.view;
         if pressed.contains(Key::Exe) || (pressed.contains(Key::Back) && !view.moved) {
             view.reset(work);
-            self.screen = Screen::Table(column);
+            self.screen = if tangent { Screen::Report(0) } else { Screen::Table(column) };
         } else if pressed.contains(Key::Back) {
             view.reset(work);
         } else if pressed.contains(Key::Ok) {
@@ -460,6 +477,7 @@ impl<'a> App<'a> {
         }
         let (field, mistake) = match question {
             Question::Ask(Task::Limit) => (Field::Point, work.point_mistake(self.point.as_bytes())),
+            Question::Tangent => (Field::Point, work.number_mistake(self.point.as_bytes())),
             Question::Study(_) => {
                 (Field::Interval, work.interval_mistake(self.interval.as_bytes()))
             }
@@ -500,6 +518,13 @@ impl<'a> App<'a> {
                         self.open_table();
                         return;
                     }
+                    Err(error) => Screen::Error(error.message()),
+                }
+            }
+            Question::Tangent => {
+                let work = self.memory.new_workspace();
+                match work.tangent(self.expr.as_bytes(), self.point.as_bytes()) {
+                    Ok(()) => Screen::Report(0),
                     Err(error) => Screen::Error(error.message()),
                 }
             }
@@ -615,8 +640,12 @@ impl<'a> App<'a> {
                 }
             }
             &Screen::Report(top) => {
+                let (enter, var) = match self.question() {
+                    Question::Tangent => ("EXE : courbe", "Var : point"),
+                    _ => ("EXE : tableau", "Var : modifier"),
+                };
                 if let Some(work) = self.memory.workspace() {
-                    steps_view::draw(work, top, "EXE : tableau", "Var : modifier");
+                    steps_view::draw(work, top, enter, var);
                 }
             }
             &Screen::Mistake(field, message) => self.draw_mistake(field, message),
@@ -647,7 +676,11 @@ impl<'a> App<'a> {
 
     fn draw_curve_help(&self) {
         let left = if self.view.free.is_some() { "OK : points" } else { "OK : libre" };
-        let right = if self.view.moved { "Retour : tout" } else { "EXE : tableau" };
+        let right = match self.view.tangent {
+            _ if self.view.moved => "Retour : tout",
+            Some(_) => "EXE : équation",
+            None => "EXE : tableau",
+        };
         ui::help(left, "+/- : zoom", right);
     }
 
@@ -715,10 +748,12 @@ impl<'a> App<'a> {
             small("Exemples : 0,5 ou -π,π ou 1,∞", 10, 138, MUTED, BACKGROUND);
             small("Laisse vide pour étudier partout.", 10, 156, MUTED, BACKGROUND);
         } else {
-            small("x tend vers", 10, 58, MUTED, BACKGROUND);
+            small(self.point_label(), 10, 58, MUTED, BACKGROUND);
             ui::field(&self.point, 76, true);
         }
-        small("La touche Var écrit ∞.", 10, 120, MUTED, BACKGROUND);
+        if self.question() != Question::Tangent {
+            small("La touche Var écrit ∞.", 10, 120, MUTED, BACKGROUND);
+        }
         ui::help("EXE : calculer", "", "Retour : annuler");
     }
 
@@ -726,7 +761,7 @@ impl<'a> App<'a> {
     fn draw_mistake(&self, field: Field, message: &str) {
         let label = match field {
             Field::Function => "f(x) =",
-            Field::Point => "x tend vers",
+            Field::Point => self.point_label(),
             Field::Interval => "Bornes de l'intervalle, a,b",
             Field::Right => "Second membre",
         };
@@ -743,6 +778,13 @@ impl<'a> App<'a> {
         rect(8, 104, 4, 30, ui::DOWN);
         small(message, 18, 112, TEXT, ui::DOWN_TINT);
         ui::help("EXE : corriger", "", "");
+    }
+
+    fn point_label(&self) -> &'static str {
+        match self.question() {
+            Question::Tangent => "Tangente au point d'abscisse a =",
+            _ => "x tend vers",
+        }
     }
 
     fn draw_inequality(&self) {
@@ -792,7 +834,7 @@ impl<'a> App<'a> {
 
     fn draw_result_help(&self, has_steps: bool) {
         let detail = match self.question() {
-            Question::Ask(Task::Limit) => "Var : point",
+            Question::Ask(Task::Limit) | Question::Tangent => "Var : point",
             Question::Study(_) => "Var : bornes",
             Question::Inequality => "Var : modifier",
             _ => "",

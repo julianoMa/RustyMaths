@@ -88,6 +88,11 @@ SESSIONS = [
     "xp2-5x+6!vvv!!v!!>======",
     "(x+1)/(x-2)!vvv!v4-x/2!vv!>!======",
     "(sx)+cx))*e-x)!vvv!vv1/2!vvvv!!======",
+    # Tangentes, avec la courbe, le zoom et le retour au cadrage de départ.
+    "xp3-3x+1!vvv>!2!v!>>>+v======",
+    "sx)*e-x)!vvv>!P/4!vvvv!<<<o>o--======",
+    "r(xp2+1)/x)!vvv>!1!!=V-2!!===",
+    "rx)!vvv>!0!!=====",
     # Fautes de saisie, corrigées aussitôt.
     "x+*2!!T3!!====",
     "xp2-1!vv!V3,1!!T====",

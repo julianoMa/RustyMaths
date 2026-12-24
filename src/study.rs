@@ -17,7 +17,7 @@ mod mistake;
 mod steps;
 pub use check::Verdict;
 pub use mistake::Mistake;
-pub use steps::{Look, Relation, Steps};
+pub use steps::{Look, Relation, Steps, Tangent};
 
 /// Nombre maximal de colonnes d'un tableau.
 pub const MAX_COLUMNS: usize = 20;
@@ -38,6 +38,10 @@ pub enum Error {
     Undefined,
     Periodic,
     Unsure,
+    /// f n'est pas définie au point choisi.
+    Outside,
+    /// f n'y est pas dérivable.
+    Corner,
 }
 
 impl Error {
@@ -50,6 +54,8 @@ impl Error {
             Error::Undefined => "Fonction non définie sur l'intervalle",
             Error::Periodic => "Bornes finies requises avec sin, cos, tan",
             Error::Unsure => "Je n'arrive pas à étudier cette fonction",
+            Error::Outside => "f n'est pas définie en ce point",
+            Error::Corner => "Pas de tangente : f n'est pas dérivable",
         }
     }
 }
@@ -154,6 +160,8 @@ pub struct Workspace {
     pub traces: [Trace; 2],
     /// Pour trier les ordonnées, trop nombreuses pour la pile.
     pub sorted: Curve,
+    /// La dernière tangente.
+    pub line: Option<Tangent>,
     /// Les étapes de la dernière réponse.
     pub steps: Steps,
 }
@@ -246,6 +254,7 @@ impl Workspace {
                 addr_of_mut!((*trace).first).write(None);
             }
             addr_of_mut!((*p).sorted).write_bytes(0, 1);
+            addr_of_mut!((*p).line).write(None);
             Steps::init(addr_of_mut!((*p).steps));
             &mut *p
         }
