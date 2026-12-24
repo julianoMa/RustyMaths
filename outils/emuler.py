@@ -1,0 +1,142 @@
+"""Fait tourner l'application sans calculatrice, sur un Cortex-M7 émulé (Unicorn).
+
+    npx nwlink@1.0.0 nwa-bin -ts 0x10000000 rustymaths.nwa app.bin
+    python outils/emuler.py app.bin
+
+Tape des calculs, vérifie que l'application répond puis se ferme avec Retour, et
+mesure la pile utilisée au pire moment. `--ecrans` affiche les textes écrits.
+"""
+import hashlib
+import multiprocessing
+import struct
+import sys
+
+from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_INTR, UC_MODE_MCLASS, UC_MODE_THUMB, Uc
+from unicorn.arm_const import (
+    UC_ARM_REG_C1_C0_2,
+    UC_ARM_REG_FPEXC,
+    UC_ARM_REG_LR,
+    UC_ARM_REG_PC,
+    UC_ARM_REG_R0,
+    UC_ARM_REG_R1,
+    UC_ARM_REG_R2,
+    UC_ARM_REG_R3,
+    UC_ARM_REG_SP,
+    UC_CPU_ARM_CORTEX_M7,
+)
+
+FLASH, RAM, STACK, SYSTEM = 0x90000000, 0x20000000, 0x30000000, 0x10000000
+RAM_SIZE = STACK_SIZE = 0x40000
+# Fonction du système appelée par un pointeur, et retour de l'application.
+DRAW_STRING, END = SYSTEM + 0x100, SYSTEM + 0x200
+UNUSED = b"\xa5"
+PUSH_RECT, VBLANK, SCAN, SLEEP = 0x14, 0x15, 0x22, 0x31
+
+# `!` est EXE, `=` Retour, `p` la puissance, `P` pi, `V` Var ; `e l s c t r` écrivent
+# exp( ln( sin( cos( tan( sqrt(.
+KEYS = dict(zip("<^v>=!xVelpsctPr", [0, 1, 2, 3, 5, 52, 14, 15, 18, 19, 23, 24, 25, 26, 27, 28]))
+KEYS |= dict(zip("789()456*/123+-0.,", [30, 31, 32, 33, 34, 36, 37, 38, 39, 40, 42, 43, 44, 45, 46, 48, 49, 22]))
+
+# Chaque calcul part d'une application neuve et la quitte avec Retour.
+SESSIONS = [
+    # Dérivées, exactes ou confiées à l'IA.
+    "xp3-3x+1!!====",
+    "xp9+xp8+xp7+xp6+xp5+xp4+xp3+xp2+x+1!!====",
+    "((((((x+1)*x+2)*x+3)*x+4)*x+5)*x+6)*x!!====",
+    "xpx*exp2+1)*lx)/(1+sx)p2)!!====",
+    "x+*2!!====",
+    # Primitive, équation, limite.
+    "3xp4-2x+1!>!====",
+    "xp2-5x+6!v!====",
+    "sx)/x!v>!0!====",
+    # Tableaux et courbes.
+    "xp2-5x+6!vv!>>!>!V0,5!====",
+    "xp3-3x+1!vv>!>>!<!====",
+    "tx)+1/(x-1)!vv>!>>!<!====",
+    "xp9-xp7+3xp5-x+1!vv>!>>!=====",
+]
+
+
+class Calculator:
+    def __init__(self, data, keys):
+        self.keys = list(keys)
+        self.scans, self.screen, self.log = 0, [], hashlib.sha256()
+        self.uc = uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
+        uc.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M7)
+        uc.mem_map(FLASH, 0x800000)
+        uc.mem_write(FLASH, data)
+        for start, size in (RAM, RAM_SIZE), (STACK, STACK_SIZE), (SYSTEM, 0x1000):
+            uc.mem_map(start, size)
+        uc.mem_write(STACK, UNUSED * STACK_SIZE)
+        uc.mem_write(SYSTEM, struct.pack("<I", DRAW_STRING | 1))
+        uc.mem_write(DRAW_STRING, b"\x70\x47")  # bx lr
+        uc.hook_add(UC_HOOK_INTR, self.system_call)
+        uc.hook_add(UC_HOOK_CODE, self.draw_string, begin=DRAW_STRING, end=DRAW_STRING)
+        self.entry = FLASH + struct.unpack_from("<I", data, 20)[0]
+
+    def run(self):
+        """Lance l'application et renvoie la pile utilisée, en octets."""
+        # Met en marche l'unité de calcul flottant.
+        self.uc.reg_write(UC_ARM_REG_C1_C0_2, 0xF00000)
+        self.uc.reg_write(UC_ARM_REG_FPEXC, 0x40000000)
+        self.uc.reg_write(UC_ARM_REG_SP, STACK + STACK_SIZE)
+        self.uc.reg_write(UC_ARM_REG_LR, END | 1)
+        self.uc.emu_start(self.entry | 1, END)
+        if self.uc.reg_read(UC_ARM_REG_PC) != END:
+            raise RuntimeError("L'application s'est arrêtée au mauvais endroit.")
+        if self.keys:
+            raise RuntimeError(f"Fermée trop tôt : il restait {''.join(self.keys)}")
+        stack = self.uc.mem_read(STACK, STACK_SIZE)
+        return len(stack) - next(i for i, b in enumerate(stack) if b != UNUSED[0])
+
+    def record(self, line):
+        self.screen.append(line)
+        self.log.update(line.encode() + b"\n")
+
+    def draw_string(self, uc, *_):
+        address, point, large, front, sp = map(
+            uc.reg_read,
+            (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3, UC_ARM_REG_SP),
+        )
+        text = bytes(uc.mem_read(address, 140)).split(b"\0")[0].decode()
+        back = int.from_bytes(uc.mem_read(sp, 2), "little")
+        self.record(f"T{text}\t{point:08x} {large & 1} {front & 0xFFFF:04x} {back:04x}")
+
+    def system_call(self, uc, number, _):
+        call = uc.mem_read(uc.reg_read(UC_ARM_REG_PC) - 2, 1)[0]
+        if call == PUSH_RECT:
+            a, b, color = map(uc.reg_read, (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2))
+            self.record(f"R{a:08x} {b:08x} {color & 0xFFFF:04x}")
+        elif call == SCAN:
+            self.scan()
+        elif call not in (VBLANK, SLEEP):
+            raise RuntimeError(f"Exception {number}, appel {call:#x}, à {uc.reg_read(UC_ARM_REG_PC):#x}")
+
+    def scan(self):
+        if "--ecrans" in sys.argv and self.screen:
+            texts = [line[1:].split("\t")[0] for line in self.screen if line[0] == "T"]
+            print(" ".join(t for t in texts if t), flush=True)
+        self.screen = []
+        # Une touche, puis aucune, pour que chaque appui compte.
+        self.scans += 1
+        pressed = 0
+        if self.scans % 2 == 0:
+            if not self.keys:
+                raise RuntimeError("L'application ne s'est pas fermée avec Retour.")
+            pressed = 1 << KEYS[self.keys.pop(0)]
+        self.uc.reg_write(UC_ARM_REG_R0, pressed & 0xFFFFFFFF)
+        self.uc.reg_write(UC_ARM_REG_R1, pressed >> 32)
+
+
+def play(keys):
+    with open(sys.argv[1], "rb") as file:
+        calculator = Calculator(file.read(), keys)
+    return calculator.run(), calculator.log.hexdigest()
+
+
+if __name__ == "__main__":
+    with multiprocessing.Pool() as pool:
+        results = pool.map(play, SESSIONS, chunksize=1)
+    for keys, (stack, log) in zip(SESSIONS, results):
+        print(f"{stack:6} octets de pile, écrans {log[:12]} : {keys}")
+    print(f"Pile maximale : {max(stack for stack, _ in results)} octets")
