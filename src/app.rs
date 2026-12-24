@@ -6,7 +6,7 @@ use rustymaths::memory::Memory;
 use rustymaths::model::Model;
 use rustymaths::pretty::SMALL;
 use rustymaths::query::{self, Task};
-use rustymaths::study::{Error, Kind, Mark, Relation, Verdict};
+use rustymaths::study::{Error, Kind, Mark, Mistake, Relation, Verdict};
 use rustymaths::text::Text;
 
 use crate::curve_view::{self, View};
@@ -35,6 +35,15 @@ enum Question {
     Ask(Task),
     Study(Kind),
     Inequality,
+}
+
+/// Champ où se trouve une faute de saisie.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Field {
+    Function,
+    Point,
+    Interval,
+    Right,
 }
 
 struct Tile {
@@ -69,6 +78,8 @@ enum Screen {
     Steps(usize, Text<168>, Option<Verdict>),
     /// Réponse et méthode sur le même écran, à partir de la ligne donnée.
     Report(usize),
+    /// Faute de saisie : le curseur du champ la montre.
+    Mistake(Field, &'static str),
     Error(&'static str),
     /// L'étude est dans `memory` ; on retient la colonne choisie.
     Table(usize),
@@ -227,6 +238,17 @@ impl<'a> App<'a> {
                     self.screen = Screen::Report(top);
                 } else {
                     self.leave(pressed);
+                }
+            }
+            // Les autres touches corrigent aussitôt.
+            Screen::Mistake(field, _) => {
+                self.choosing &= field != Field::Function;
+                self.screen = match field {
+                    Field::Function => Screen::Home,
+                    _ => Screen::Detail,
+                };
+                if !enter && !pressed.contains(Key::Back) {
+                    self.handle(pressed);
                 }
             }
             Screen::Answer(..) | Screen::Error(_) => {
@@ -416,7 +438,38 @@ impl<'a> App<'a> {
 
     // --- Calcul ---
 
+    /// Cherche une faute de saisie et place le curseur dessus.
+    fn find_mistake(&mut self) -> Option<Screen> {
+        let question = self.question();
+        let work = self.memory.new_workspace();
+        if let Some(Mistake { at, message }) = work.mistake(self.expr.as_bytes()) {
+            self.expr.move_to(at);
+            return Some(Screen::Mistake(Field::Function, message));
+        }
+        let (field, mistake) = match question {
+            Question::Ask(Task::Limit) => (Field::Point, work.point_mistake(self.point.as_bytes())),
+            Question::Study(_) => {
+                (Field::Interval, work.interval_mistake(self.interval.as_bytes()))
+            }
+            Question::Inequality if !self.right.is_empty() => {
+                (Field::Right, work.mistake(self.right.as_bytes()))
+            }
+            _ => return None,
+        };
+        let Mistake { at, message } = mistake?;
+        match field {
+            Field::Point => self.point.move_to(at),
+            Field::Interval => self.interval.move_to(at),
+            _ => self.right.move_to(at),
+        }
+        Some(Screen::Mistake(field, message))
+    }
+
     fn compute(&mut self) {
+        if let Some(screen) = self.find_mistake() {
+            self.screen = screen;
+            return;
+        }
         self.memory.history.push(self.expr.as_bytes());
         self.screen = Screen::Computing;
         self.draw();
@@ -520,6 +573,7 @@ impl<'a> App<'a> {
             Screen::History(_) => "Historique",
             Screen::Curve(_) => "Courbe",
             Screen::Steps(..) => "Étapes",
+            Screen::Mistake(..) => "À corriger",
             _ => name,
         });
 
@@ -552,6 +606,7 @@ impl<'a> App<'a> {
                     steps_view::draw(work, top, "EXE : tableau", "Var : modifier");
                 }
             }
+            &Screen::Mistake(field, message) => self.draw_mistake(field, message),
             Screen::Error(message) => {
                 ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
                 rect(8, 56, ui::WIDTH - 16, 40, SELECTED);
@@ -652,6 +707,29 @@ impl<'a> App<'a> {
         }
         small("La touche Var écrit ∞.", 10, 120, MUTED, BACKGROUND);
         ui::help("EXE : calculer", "", "Retour : annuler");
+    }
+
+    /// Le champ, une flèche sous la faute, puis l'explication.
+    fn draw_mistake(&self, field: Field, message: &str) {
+        let label = match field {
+            Field::Function => "f(x) =",
+            Field::Point => "x tend vers",
+            Field::Interval => "Bornes de l'intervalle, a,b",
+            Field::Right => "Second membre",
+        };
+        small(label, 10, 25, MUTED, BACKGROUND);
+        const TOP: i32 = 41;
+        let x = match field {
+            Field::Function => ui::field(&self.expr, TOP, true),
+            Field::Point => ui::field(&self.point, TOP, true),
+            Field::Interval => ui::field(&self.interval, TOP, true),
+            Field::Right => ui::field(&self.right, TOP, true),
+        };
+        ui::arrow(x, 98, x, 80, 7, ui::DOWN);
+        rect(8, 104, ui::WIDTH - 16, 30, ui::DOWN_TINT);
+        rect(8, 104, 4, 30, ui::DOWN);
+        small(message, 18, 112, TEXT, ui::DOWN_TINT);
+        ui::help("EXE : corriger", "", "");
     }
 
     fn draw_inequality(&self) {

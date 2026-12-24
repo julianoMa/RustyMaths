@@ -296,8 +296,9 @@ fn wrap(
 
 const FIELD: i32 = 36;
 
-/// Champ de saisie. Une expression trop longue défile avec le curseur.
-pub fn field<const N: usize>(input: &Input<N>, y: i32, focused: bool) {
+/// Champ de saisie. Une expression trop longue défile avec le curseur, dont l'abscisse
+/// est renvoyée.
+pub fn field<const N: usize>(input: &Input<N>, y: i32, focused: bool) -> i32 {
     const LEFT: i32 = 16;
     const RIGHT: i32 = WIDTH - 16;
     let expr = input.as_bytes();
@@ -321,8 +322,9 @@ pub fn field<const N: usize>(input: &Input<N>, y: i32, focused: bool) {
     let done = !focused && fit("", expr, LEFT, (y + 1, RIGHT, y + FIELD - 1), BACKGROUND);
     // Après la formule, dont le fond peut déborder.
     frame(8, y, WIDTH - 16, FIELD, if focused { ACCENT } else { LINE });
+    let at = LEFT + cursor - shift;
     if done {
-        return;
+        return at;
     }
     let mut x = LEFT - shift;
     for p in pieces(expr, Style::Edit) {
@@ -334,8 +336,9 @@ pub fn field<const N: usize>(input: &Input<N>, y: i32, focused: bool) {
     }
     if focused {
         let (top, height) = if raised { (y + 6, 14) } else { (y + 9, 19) };
-        rect(LEFT + cursor - shift, top, 2, height, ACCENT);
+        rect(at, top, 2, height, ACCENT);
     }
+    at
 }
 
 pub fn title(page: &str) {

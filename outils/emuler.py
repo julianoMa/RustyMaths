@@ -56,7 +56,7 @@ SESSIONS = [
     "xp9+xp8+xp7+xp6+xp5+xp4+xp3+xp2+x+1!!====",
     "((((((x+1)*x+2)*x+3)*x+4)*x+5)*x+6)*x!!====",
     "xpx*exp2+1)*lx)/(1+sx)p2)!!====",
-    "x+*2!!====",
+    "x+*2!!===",
     # Primitive, équation, limite.
     "3xp4-2x+1!>!====",
     "xp2-5x+6!v!====",
@@ -85,6 +85,9 @@ SESSIONS = [
     "xp2-5x+6!vvv!!v!!>======",
     "(x+1)/(x-2)!vvv!v4-x/2!vv!>!======",
     "(sx)+cx))*e-x)!vvv!vv1/2!vvvv!!======",
+    # Fautes de saisie, corrigées aussitôt.
+    "x+*2!!T3!!====",
+    "xp2-1!vv!V3,1!!T====",
     # Zoom, curseur libre, thème sombre et historique.
     "xp3-3x+1!vv>!!++>>o>>>^v--<<<======",
     "Ttx)!vv!!-o>>>>T-<<<======",

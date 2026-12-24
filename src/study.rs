@@ -13,8 +13,10 @@ use crate::num::{abs, Num};
 
 mod check;
 mod exact;
+mod mistake;
 mod steps;
 pub use check::Verdict;
+pub use mistake::Mistake;
 pub use steps::{Look, Relation, Steps};
 
 /// Nombre maximal de colonnes d'un tableau.

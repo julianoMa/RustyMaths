@@ -76,6 +76,9 @@ RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est p
 2. Choisis une question avec les flèches, puis appuie sur `EXE`.
 3. Appuie sur `Retour` pour revenir en arrière.
 
+**Corriger une faute.** Si la formule est mal écrite, une flèche montre l'endroit à corriger.
+Le curseur y est déjà : tape la suite ou efface.
+
 **Voir les étapes.** Sous une dérivée, une primitive, une équation ou une limite, appuie
 encore sur `EXE`. Les flèches `↑` et `↓` font défiler les étapes. Si `EXE : étapes` ne
 s'affiche pas en bas de l'écran, l'application n'a pas de méthode claire à montrer.

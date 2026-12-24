@@ -80,7 +80,33 @@ impl NodeSet {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct SyntaxError;
+pub enum Why {
+    /// Le texte s'arrête trop tôt.
+    End,
+    /// Un signe sans rien à sa gauche ou à sa droite.
+    Missing,
+    /// `()`
+    Empty,
+    Unopened,
+    Comma,
+    Infinity,
+    /// Un nombre avec deux points, un point tout seul, ou trop de chiffres.
+    Dots,
+    Digit,
+    Long,
+    /// Trop de parenthèses imbriquées.
+    Deep,
+    /// Un x où il n'en faut pas.
+    Letter,
+    Other,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct SyntaxError {
+    /// Position dans le texte.
+    pub at: u8,
+    pub why: Why,
+}
 
 /// Coefficients d'un polynôme, du terme constant au plus haut degré.
 pub type Poly = [f64; MAX_DEGREE + 1];
@@ -256,12 +282,11 @@ impl Exprs {
     }
 
     fn read(&mut self, text: &[u8], answer: bool) -> Result<Id, SyntaxError> {
-        let mut parser = Parser { exprs: self, text, depth: 0, answer };
+        let mut parser = Parser { exprs: self, text, len: text.len(), depth: 0, answer };
         let id = parser.expression(0)?;
-        if parser.text.is_empty() {
-            Ok(id)
-        } else {
-            Err(SyntaxError)
+        match parser.peek() {
+            None => Ok(id),
+            Some(_) => Err(parser.unexpected()),
         }
     }
 
@@ -664,12 +689,31 @@ fn poly_mul(a: &Poly, b: &Poly) -> Option<Poly> {
 struct Parser<'a> {
     exprs: &'a mut Exprs,
     text: &'a [u8],
+    /// Longueur du texte entier.
+    len: usize,
     depth: usize,
     /// Le texte est une réponse : `C` et `k` ont un sens.
     answer: bool,
 }
 
 impl Parser<'_> {
+    fn error(&self, why: Why) -> SyntaxError {
+        SyntaxError { at: (self.len - self.text.len()).min(255) as u8, why }
+    }
+
+    /// Le prochain caractère n'a pas sa place ici.
+    fn unexpected(&mut self) -> SyntaxError {
+        let why = match self.peek() {
+            None => Why::End,
+            Some(b')') => Why::Unopened,
+            Some(b',') => Why::Comma,
+            Some(b'+' | b'-' | b'*' | b'/' | b'^') => Why::Missing,
+            _ if self.text.starts_with(b"oo") => Why::Infinity,
+            _ => Why::Other,
+        };
+        self.error(why)
+    }
+
     fn peek(&mut self) -> Option<u8> {
         while let [b' ', rest @ ..] = self.text {
             self.text = rest;
@@ -694,7 +738,7 @@ impl Parser<'_> {
     fn expression(&mut self, min: u8) -> Result<Id, SyntaxError> {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
-            return Err(SyntaxError);
+            return Err(self.error(Why::Deep));
         }
         let mut left = if self.eat(b"-") {
             let operand = self.expression(2)?;
@@ -760,7 +804,7 @@ impl Parser<'_> {
                 return if self.eat(b"|") {
                     Ok(self.exprs.insert(Node::Abs(u)))
                 } else {
-                    Err(SyntaxError)
+                    Err(self.unexpected())
                 };
             }
             Some(b'C') if self.answer => {
@@ -803,19 +847,25 @@ impl Parser<'_> {
             };
             return Ok(self.exprs.insert(node));
         }
-        Err(SyntaxError)
+        let error = self.unexpected();
+        // Une parenthèse se ferme trop tôt : `(x+)`.
+        let why = if error.why == Why::Unopened { Why::Missing } else { error.why };
+        Err(SyntaxError { why, ..error })
     }
 
     /// Parenthèses ; la dernière fermante peut manquer en fin d'expression.
     fn group(&mut self) -> Result<Id, SyntaxError> {
         if !self.eat(b"(") {
-            return Err(SyntaxError);
+            return Err(self.unexpected());
+        }
+        if self.peek() == Some(b')') {
+            return Err(self.error(Why::Empty));
         }
         let id = self.expression(0)?;
         if self.eat(b")") || self.text.is_empty() {
             Ok(id)
         } else {
-            Err(SyntaxError)
+            Err(self.unexpected())
         }
     }
 
@@ -824,21 +874,24 @@ impl Parser<'_> {
         while let [c @ (b'0'..=b'9' | b'.'), rest @ ..] = self.text {
             if *c == b'.' {
                 if dot {
-                    return Err(SyntaxError);
+                    return Err(self.error(Why::Dots));
                 }
                 dot = true;
             } else {
-                p = p.checked_mul(10).ok_or(SyntaxError)? + (c - b'0') as i64;
-                p = if p < 1 << 58 { p } else { return Err(SyntaxError) };
-                q = if dot { q.checked_mul(10).ok_or(SyntaxError)? } else { q };
+                // Avant 2^58, p ne déborde pas.
+                p = p * 10 + (c - b'0') as i64;
+                q = if dot { q.saturating_mul(10) } else { q };
+                if p >= 1 << 58 || q == i64::MAX {
+                    return Err(self.error(Why::Long));
+                }
                 digits += 1;
             }
             self.text = rest;
         }
-        let (p, q) = reduce(p as i128, q as i128).ok_or(SyntaxError)?;
         if digits == 0 {
-            return Err(SyntaxError);
+            return Err(self.error(Why::Digit));
         }
+        let (p, q) = reduce(p as i128, q as i128).ok_or(self.error(Why::Long))?;
         Ok(self.exprs.insert(Node::Rat(p, q)))
     }
 }
@@ -880,6 +933,32 @@ mod tests {
         let e = Exprs::init(&mut slot);
         for text in ["", "x+", "(", "x)", "1.2.3", "sin x", "x,2", "oo", "*x", "2^", "."] {
             assert!(e.parse(text.as_bytes()).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn fautes() {
+        let mut slot = Box::new(MaybeUninit::uninit());
+        let e = Exprs::init(&mut slot);
+        for (text, at, why) in [
+            ("x+", 2, Why::End),
+            ("x+*2", 2, Why::Missing),
+            ("*x", 0, Why::Missing),
+            ("(x+)*2", 3, Why::Missing),
+            ("sin()+1", 4, Why::Empty),
+            ("x+1)*2", 3, Why::Unopened),
+            ("2,5x", 1, Why::Comma),
+            ("(x,2)", 2, Why::Comma),
+            ("1/oo", 2, Why::Infinity),
+            ("2oo", 1, Why::Infinity),
+            ("x+1.2.3", 5, Why::Dots),
+            (".x", 1, Why::Digit),
+            ("x+1234567890123456789", 20, Why::Long),
+            ("((((((((((((((((((x", 16, Why::Deep),
+            ("x^", 2, Why::End),
+            ("ln(", 3, Why::End),
+        ] {
+            assert_eq!(e.parse(text.as_bytes()), Err(SyntaxError { at, why }), "{text}");
         }
     }
 
