@@ -14,8 +14,12 @@ Il faut Rust et Node.js (`nwlink` est récupéré par `npx`).
 L'application est `target/thumbv7em-none-eabihf/release/rustymaths`. C'est
 directement un fichier `.nwa` : il suffit de le renommer pour le partager.
 
-`discard.ld` retire du fichier le débogage et le bitcode : l'application pèse
-moins de 2,5 Mo.
+Deux réglages gardent l'application légère :
+
+- tout est compilé pour la taille, sauf le modèle (le paquet `ia`), compilé pour la
+  vitesse ;
+- `sections.ld` regroupe les fonctions, ce qui évite d'écrire le nom et l'index de
+  chacune dans le fichier, et retire ce que la calculatrice n'utilise pas.
 
 Publier une release sur GitHub lance les tests et la compilation, puis ajoute
 `rustymaths.nwa` aux fichiers de la release. C'est le seul build automatique.
@@ -37,13 +41,13 @@ Branchez la calculatrice en USB, puis :
 Le moteur ne dépend pas de la calculatrice. Indiquez la cible de votre machine
 (`rustc -vV`, ligne `host`) :
 
-    cargo test --release --target x86_64-unknown-linux-gnu
+    cargo test --workspace --release --target x86_64-unknown-linux-gnu
 
 ## Organisation
 
-- `src/model.rs` : le transformer (poids int4/int3, cache KV en int4)
+- `ia/src/model.rs` : le transformer (poids int4/int3, cache KV en int4)
 - `src/tokenizer.rs`, `src/query.rs` : tokens, prompt et décodage
-- `src/math.rs` : exp, sin, cos, puissance et demi-précision
+- `ia/src/math.rs` : exp, sin, cos, puissance et demi-précision
 - `src/study.rs` : tableaux de signe et de variation, zéros et limites
 - `src/study/check.rs` : vérification des réponses de l'IA
 - `src/expr.rs` : lecture, dérivation et évaluation des expressions

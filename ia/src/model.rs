@@ -4,9 +4,11 @@
 //! L'ordre des opérations flottantes suit celui de l'original : le changer
 //! modifie les arrondis, donc parfois la réponse.
 use crate::math::{self, f16_to_f32, f32_to_f16};
-use crate::tokenizer::{EOS, OUTPUT_END};
 
 const VOCAB_SIZE: usize = 85;
+/// Tokens qui terminent une réponse.
+pub const EOS: u8 = 2;
+pub const OUTPUT_END: u8 = 77;
 const DIM: usize = 256;
 const N_LAYERS: usize = 7;
 const N_HEADS: usize = 8;
@@ -440,7 +442,7 @@ fn softmax(x: &mut [f32]) {
 mod tests {
     use super::*;
 
-    static WEIGHTS: &[u8] = include_bytes!("../assets/weights.bin");
+    static WEIGHTS: &[u8] = include_bytes!("../../assets/weights.bin");
 
     #[test]
     fn poids() {

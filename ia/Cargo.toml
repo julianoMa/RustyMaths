@@ -1,0 +1,6 @@
+[package]
+name = "ia"
+version = "1.0.0"
+edition = "2021"
+description = "Le petit transformer de RustyMaths"
+publish = false

@@ -1,3 +1,6 @@
+[workspace]
+members = ["ia"]
+
 [package]
 name = "rustymaths"
 version = "1.0.0"
@@ -15,15 +18,20 @@ test = false
 bench = false
 
 [profile.release]
-opt-level = 3
+# Tout est compilé pour la taille, sauf le modèle, de loin le plus lent.
+opt-level = "s"
 lto = true
 codegen-units = 1
 strip = "debuginfo"
 panic = "abort"
+
+[profile.release.package.ia]
+opt-level = 3
 
 [profile.dev]
 opt-level = 2
 panic = "abort"
 
 [dependencies]
+ia = { path = "ia" }
 libm = "0.2"

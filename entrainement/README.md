@@ -23,7 +23,7 @@ dossier `venv`, puis prépare les exercices. L'entraînement dure ensuite 6 heur
 Le meilleur modèle est `resultats/weights.bin`. À la fin, le programme compare l'ancien
 et le nouveau sur le grand test. Il ne touche jamais à `assets/weights.bin`.
 Pour utiliser un modèle plus petit dans l'application, il faut aussi changer `N_LAYERS`
-dans `src/model.rs`.
+dans `ia/src/model.rs`.
 
     python noter.py resultats/weights.bin --erreurs
 
@@ -32,7 +32,7 @@ en 2 heures sur une RTX 3060 Ti, en réussissent 584.
 
 ## Fichiers
 
-- `modele.py` : le modèle de `src/model.rs` en PyTorch, avec les mêmes arrondis
+- `modele.py` : le modèle de `ia/src/model.rs` en PyTorch, avec les mêmes arrondis
 - `vocabulaire.py` : tokens et mise en forme des questions
 - `maths.py`, `correction.py` : calcul formel, et vérification d'une réponse
 - `exercices.py` : générateur ; `python exercices.py` montre des exemples

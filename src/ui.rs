@@ -86,7 +86,7 @@ pub fn small(s: &str, x: i32, y: i32, fg: Color, bg: Color) -> i32 {
 }
 
 pub fn small_width(s: &str) -> i32 {
-    s.chars().count() as i32 * SMALL
+    pretty::length(s) * SMALL
 }
 
 pub fn small_right(s: &str, right: i32, y: i32, fg: Color, bg: Color) {
@@ -108,7 +108,7 @@ pub fn math(expr: &[u8], mut x: i32, y: i32, large: bool, fg: Color, bg: Color) 
 
 /// `label` puis l'expression sur une ligne, en grand si elle tient, coupée sinon.
 pub fn formula(label: &str, expr: &[u8], y: i32, right: i32) {
-    let count = label.chars().count() as i32;
+    let count = pretty::length(label);
     let large = 8 + count * LARGE + pretty::width(expr, true) <= right;
     let y = if large { y } else { y + 2 };
     let mut x = text(label, 8, y, large, TEXT, BACKGROUND);

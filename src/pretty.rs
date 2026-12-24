@@ -164,8 +164,13 @@ pub const LARGE: i32 = 10;
 
 impl Piece<'_> {
     pub fn width(&self, large: bool) -> i32 {
-        self.text.chars().count() as i32 * if large && !self.raised { LARGE } else { SMALL }
+        length(self.text) * if large && !self.raised { LARGE } else { SMALL }
     }
+}
+
+/// Nombre de caractères affichés, sans le compteur optimisé (et long) de `core`.
+pub fn length(text: &str) -> i32 {
+    text.bytes().filter(|byte| byte & 0xC0 != 0x80).fold(0, |n, _| n + 1)
 }
 
 pub fn width(text: &[u8], large: bool) -> i32 {

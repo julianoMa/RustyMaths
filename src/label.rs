@@ -23,8 +23,8 @@ impl Label {
             exact(x, err.max(4e-16 * abs(x)), &mut label.exact);
             // Un zéro retrouvé malgré l'arrondi : l'écart ne veut rien dire.
             let x = if label.exact.as_bytes() == b"0" { 0.0 } else { x };
-            decimal(x, 4, &mut label.short);
-            decimal(x, 7, &mut label.long);
+            label.short.push(decimal(x, 4).as_bytes());
+            label.long = decimal(x, 7);
         } else {
             // Au-delà des f64 : seul l'ordre de grandeur a un sens.
             label.short.push(if y.sign() < 0 { b"-10^" } else { b"10^" });
@@ -35,16 +35,21 @@ impl Label {
     }
 }
 
-pub(crate) fn push_int<const N: usize>(n: i64, out: &mut Text<N>) {
-    let (mut digits, mut at, mut rest) = ([0u8; 20], 20, n.unsigned_abs());
+/// Chiffres de `n`, à la fin du tableau, et position du premier.
+fn digits(n: u64) -> ([u8; 20], usize) {
+    let (mut digits, mut at, mut rest) = ([0u8; 20], 20, n);
     loop {
         at -= 1;
         digits[at] = b'0' + (rest % 10) as u8;
         rest /= 10;
         if rest == 0 {
-            break;
+            return (digits, at);
         }
     }
+}
+
+pub(crate) fn push_int<const N: usize>(n: i64, out: &mut Text<N>) {
+    let (digits, at) = digits(n.unsigned_abs());
     if n < 0 {
         out.push(b"-");
     }
@@ -52,10 +57,11 @@ pub(crate) fn push_int<const N: usize>(n: i64, out: &mut Text<N>) {
 }
 
 /// Écriture décimale arrondie à `digits` chiffres significatifs.
-fn decimal<const N: usize>(x: f64, digits: i32, out: &mut Text<N>) {
+fn decimal(x: f64, digits: i32) -> Text<16> {
+    let mut out = Text::new();
     if x == 0.0 {
         out.push(b"0");
-        return;
+        return out;
     }
     let mut exponent = libm::floor(libm::log10(abs(x))) as i32;
     let scaled = |exponent: i32| {
@@ -86,7 +92,7 @@ fn decimal<const N: usize>(x: f64, digits: i32, out: &mut Text<N>) {
         out.push(b"-");
     }
     let unit = 10i64.pow(fraction.max(0) as u32);
-    push_int(n / unit, out);
+    push_int(n / unit, &mut out);
     if fraction > 0 {
         out.push(b".");
         let mut unit = unit / 10;
@@ -97,8 +103,9 @@ fn decimal<const N: usize>(x: f64, digits: i32, out: &mut Text<N>) {
     }
     if scientific {
         out.push(b"E");
-        push_int(exponent as i64, out);
+        push_int(exponent as i64, &mut out);
     }
+    out
 }
 
 /// Fraction `p/q` à moins de `err` de x, avec `q <= max_q`.

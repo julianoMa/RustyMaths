@@ -1,4 +1,4 @@
-"""Le modèle de src/model.rs en PyTorch, avec les mêmes arrondis.
+"""Le modèle de ia/src/model.rs en PyTorch, avec les mêmes arrondis.
 
 Les poids restent en virgule flottante pendant l'entraînement, mais chaque calcul
 utilise leur version arrondie en 3 ou 4 bits : le modèle apprend donc avec la

@@ -62,8 +62,9 @@ impl Samples {
         let sorted = &mut sorted[..count];
         let (mut low, mut high) = (0.0, 0.0);
         if count > 0 {
-            low = *sorted.select_nth_unstable_by(count / 10, f32::total_cmp).1;
-            high = *sorted.select_nth_unstable_by(count - 1 - count / 10, f32::total_cmp).1;
+            sort(sorted);
+            low = sorted[count / 10];
+            high = sorted[count - 1 - count / 10];
         }
         if let Some((bottom, top)) = inner_range(work.table(), area, &values, &x_at) {
             // Les branches infinies ne doivent pas écraser ce qu'il y a entre
@@ -120,6 +121,20 @@ impl Samples {
             let (a, b) = (self.y(from), self.y(y));
             let color = color(table, (before + at) / 2.0);
             rect(x, a.min(b), 2.min(self.area.right - x), (a - b).abs() + 2, color);
+        }
+    }
+}
+
+/// Tri de Shell : bien moins de code que celui de `core`, et assez rapide ici.
+fn sort(values: &mut [f32]) {
+    for gap in [132, 57, 23, 10, 4, 1] {
+        for i in gap..values.len() {
+            let (value, mut at) = (values[i], i);
+            while at >= gap && values[at - gap] > value {
+                values[at] = values[at - gap];
+                at -= gap;
+            }
+            values[at] = value;
         }
     }
 }
