@@ -5,7 +5,7 @@
 
 Tape des calculs, vérifie que l'application répond puis se ferme avec Retour, et
 mesure la pile utilisée au pire moment. `--ecrans` affiche les textes écrits et
-`--vitesse` compte les instructions d'une réponse de l'IA.
+`--vitesse` compte les instructions d'une réponse de l'IA et d'un tableau.
 """
 import hashlib
 import multiprocessing
@@ -65,7 +65,8 @@ SESSIONS = [
     "xp9-xp7+3xp5-x+1!vv>!>>!=====",
 ]
 
-SPEED = "x!>!===="
+# Une primitive par l'IA, un tableau de variation et sa courbe.
+SPEEDS = ["x!>!====", "sx)+x!vv>!!====="]
 
 
 class Calculator:
@@ -172,7 +173,8 @@ def play(keys):
 
 if __name__ == "__main__":
     if "--vitesse" in sys.argv:
-        print(f"{play(SPEED) / 1e6:.0f} millions d'instructions : {SPEED}")
+        for keys in SPEEDS:
+            print(f"{play(keys) / 1e6:.0f} millions d'instructions : {keys}")
         sys.exit()
     with multiprocessing.Pool() as pool:
         results = pool.map(play, SESSIONS, chunksize=1)

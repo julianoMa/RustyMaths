@@ -19,7 +19,7 @@ bench = false
 
 [profile.release]
 # Tout est compilé pour la taille, sauf le modèle, de loin le plus lent.
-opt-level = "s"
+opt-level = "z"
 lto = true
 codegen-units = 1
 strip = "debuginfo"
