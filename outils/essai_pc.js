@@ -51,6 +51,11 @@ const [page_pc, dossier] = process.argv.slice(2);
   await ecran("derivee");
   await touches("Enter");
   await ecran("etapes");
+  // Une étape de plus, puis toutes.
+  await touches("Enter");
+  await ecran("etape-suivante");
+  await touches("o");
+  await ecran("etapes-toutes");
   await retour(3);
   await touches("Enter", "ArrowRight", "ArrowRight", "Enter");
   await ecran("variations");

@@ -87,7 +87,9 @@ termes, comme `(x+1)/(x-1)` ou `x^(1/2)`. Pour sortir de la fraction, tape `+`, 
 Le curseur y est déjà : tape la suite ou efface.
 
 **Voir les étapes.** Sous une dérivée, une primitive, une équation ou une limite, appuie
-encore sur `EXE`. Les flèches `↑` et `↓` font défiler les étapes. Si `EXE : étapes` ne
+encore sur `EXE`. Les étapes se découvrent une par une, pour te laisser chercher : `EXE` montre
+la suivante et `OK` les montre toutes. Les flèches `↑` et `↓` font défiler l'écran. Si tu
+préfères tout voir d'un coup, change `Étapes` dans les paramètres. Si `EXE : étapes` ne
 s'affiche pas en bas de l'écran, l'application n'a pas de méthode claire à montrer.
 
 **Calculer une intégrale.** Quand l'application ne trouve pas de primitive, appuie sur `EXE` et

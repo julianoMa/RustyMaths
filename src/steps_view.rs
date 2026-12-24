@@ -1,7 +1,9 @@
 //! Écran des étapes de calcul.
+use rustymaths::label::push_int;
 use rustymaths::layout::{measure, Look as Font};
 use rustymaths::pretty::{length, SMALL};
 use rustymaths::study::{Look, Workspace};
+use rustymaths::text::Text;
 
 use crate::ui::{self, rect, small, ACCENT, BACKGROUND, BOTTOM, MUTED, PANEL, TEXT, TOP, WIDTH};
 
@@ -74,31 +76,60 @@ fn line(look: Look, label: &str, formula: &[u8], y: i32, draw: bool) -> i32 {
     end + margin / 2 - y
 }
 
-/// Parcourt les lignes à partir de `top` ; vrai s'il en reste sous l'écran.
-fn walk(work: &Workspace, top: usize, draw: bool) -> bool {
+/// Parcourt les lignes de `top` à `end` ; `None` s'il en reste sous l'écran, sinon
+/// l'ordonnée de la fin.
+fn walk(work: &Workspace, top: usize, end: usize, draw: bool) -> Option<i32> {
     let mut y = TOP + 3;
-    for (i, (look, label, formula)) in work.steps.lines().enumerate().skip(top) {
+    for (i, (look, label, formula)) in work.steps.lines().enumerate().take(end).skip(top) {
         let height = line(look, label, formula, y, false);
         // Une ligne trop haute pour l'écran est coupée, faute de mieux.
         if y + height > BOTTOM && i > top {
-            return true;
+            return None;
         }
         if draw {
             line(look, label, formula, y, true);
         }
         y += height;
     }
-    false
+    Some(y)
 }
 
-/// Reste-t-il des lignes plus bas ?
-pub fn overflows(work: &Workspace, top: usize) -> bool {
-    walk(work, top, false)
+/// Reste-t-il des lignes plus bas, avant `end` ?
+pub fn overflows(work: &Workspace, top: usize, end: usize) -> bool {
+    walk(work, top, end, false).is_none()
 }
 
-/// `middle` et `right` rappellent les autres touches.
+/// Première ligne à montrer pour voir jusqu'à `end`, sans cacher la ligne `new`.
+pub fn follow(work: &Workspace, top: usize, new: usize, end: usize) -> usize {
+    (top..new).find(|&top| !overflows(work, top, end)).unwrap_or(new.max(top))
+}
+
+/// Toutes les lignes ; `middle` et `right` rappellent les autres touches.
 pub fn draw(work: &Workspace, top: usize, middle: &str, right: &str) {
-    let more = walk(work, top, true);
+    let more = walk(work, top, work.steps.len(), true).is_none();
+    draw_help(top, more, middle, right);
+}
+
+/// Seulement les `count` premières étapes : les autres sont à découvrir.
+pub fn draw_first(work: &Workspace, top: usize, count: usize) {
+    let total = work.steps.count();
+    if count >= total {
+        draw(work, top, "", "Retour : réponse");
+        return;
+    }
+    let bottom = walk(work, top, work.steps.lines_of(count), true);
+    if let Some(y) = bottom.filter(|y| y + 22 <= BOTTOM) {
+        small("Cherche la suite, puis appuie sur EXE.", LEFT, y + 6, MUTED, BACKGROUND);
+    }
+    let mut next = Text::<32>::new();
+    next.push("EXE : étape ".as_bytes());
+    push_int(count as i64 + 1, &mut next);
+    next.push(b"/");
+    push_int(total as i64, &mut next);
+    draw_help(top, bottom.is_none(), next.as_str(), "OK : tout");
+}
+
+fn draw_help(top: usize, more: bool, middle: &str, right: &str) {
     let scroll = match (top > 0, more) {
         (_, true) => "Bas : suite",
         (true, false) => "Haut : début",
