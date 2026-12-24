@@ -1,4 +1,4 @@
-//! Ce qui est gardé après la fermeture : le thème et l'historique.
+//! Ce qui est gardé après la fermeture : le thème, la dernière astuce et l'historique.
 //!
 //! La calculatrice range ses scripts Python dans une zone de sa mémoire vive, en
 //! enregistrements : taille sur deux octets, nom suivi d'un zéro, contenu. Une taille
@@ -8,7 +8,7 @@ use crate::history::{History, CAPACITY};
 
 const NAME: &[u8] = b"rustymaths.sav\0";
 const EXPR: usize = 64;
-/// Version, thème, nombre de fonctions, puis pour chacune sa longueur et son texte.
+/// Version, thème (un bit) et astuce (les sept autres), nombre de fonctions, puis pour chacune sa longueur et son texte.
 pub const SIZE: usize = 4 + CAPACITY * EXPR;
 const VERSION: [u8; 2] = *b"R1";
 const RECORD: usize = 2 + NAME.len() + SIZE;
@@ -50,10 +50,10 @@ pub fn find(records: &mut [u8]) -> Option<&mut [u8; SIZE]> {
     free[..RECORD].last_chunk_mut()
 }
 
-pub fn write(data: &mut [u8; SIZE], dark: bool, history: &History) {
+pub fn write(data: &mut [u8; SIZE], dark: bool, tip: u8, history: &History) {
     let items = history.items();
     data[..2].copy_from_slice(&VERSION);
-    data[2] = dark as u8;
+    data[2] = tip << 1 | dark as u8;
     data[3] = items.len() as u8;
     for (slot, item) in data[4..].chunks_exact_mut(EXPR).zip(items) {
         let text = item.as_bytes();
@@ -62,10 +62,10 @@ pub fn write(data: &mut [u8; SIZE], dark: bool, history: &History) {
     }
 }
 
-/// Reprend l'historique et renvoie le thème. Des données abîmées sont ignorées.
-pub fn read(data: &[u8; SIZE], history: &mut History) -> bool {
+/// Reprend l'historique et renvoie le thème et l'astuce. Des données abîmées sont ignorées.
+pub fn read(data: &[u8; SIZE], history: &mut History) -> Option<(bool, u8)> {
     if data[..2] != VERSION {
-        return false;
+        return None;
     }
     let count = (data[3] as usize).min(CAPACITY);
     // Du plus ancien au plus récent.
@@ -75,7 +75,7 @@ pub fn read(data: &[u8; SIZE], history: &mut History) -> bool {
             history.push(text);
         }
     }
-    data[2] == 1
+    Some((data[2] & 1 == 1, data[2] >> 1))
 }
 
 #[cfg(test)]
@@ -102,10 +102,10 @@ mod tests {
         }
         let mut data = [0; SIZE];
         let mut empty = History::new();
-        assert!(!read(&data, &mut empty) && empty.items().is_empty());
-        write(&mut data, true, &history);
+        assert!(read(&data, &mut empty).is_none() && empty.items().is_empty());
+        write(&mut data, true, 5, &history);
         let mut found = History::new();
-        assert!(read(&data, &mut found));
+        assert_eq!(read(&data, &mut found), Some((true, 5)));
         assert_eq!(texts(&found), texts(&history));
         // Des données quelconques ne font rien planter.
         for i in 2..SIZE {

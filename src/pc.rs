@@ -4,7 +4,7 @@
 //! touches enfoncées, et affiche l'image qui se trouve à `pc_screen`.
 use core::ffi::{c_char, CStr};
 use core::ptr::{addr_of, addr_of_mut};
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use rustymaths::memory::Memory;
 use rustymaths::model::Model;
@@ -28,6 +28,8 @@ const LARGE_AREA: usize = LARGE.0 * LARGE.1;
 const GLYPH: usize = 4 + LARGE_AREA + SMALL.0 * SMALL.1;
 
 static KEYS: AtomicU64 = AtomicU64::new(0);
+/// Le hasard vient de la page.
+static RANDOM: AtomicU32 = AtomicU32::new(0);
 static mut SCREEN: [Rgba; WIDTH * HEIGHT] = [[0, 0, 0, 255]; WIDTH * HEIGHT];
 /// La page le recopie dans le navigateur.
 static mut SAVED: [u8; save::SIZE] = [0; save::SIZE];
@@ -35,9 +37,10 @@ static mut MEMORY: Memory = Memory::new();
 static mut APP: Option<App<'static>> = None;
 
 /// À appeler une seule fois : la page recharge le module pour relancer l'application.
-/// Faux si les poids sont invalides.
+/// `random` est un nombre au hasard. Faux si les poids sont invalides.
 #[no_mangle]
-pub extern "C" fn pc_start() -> bool {
+pub extern "C" fn pc_start(random: u32) -> bool {
+    RANDOM.store(random, Ordering::Relaxed);
     let Ok(model) = Model::load(WEIGHTS) else { return false };
     // SAFETY: un seul fil d'exécution, et `pc_start` n'est appelée qu'une fois : ce
     // sont les seules références à MEMORY et à APP.
@@ -160,3 +163,8 @@ extern "C" fn eadk_display_wait_for_vblank() -> bool {
 /// La page attend elle-même entre deux tours de boucle.
 #[no_mangle]
 extern "C" fn eadk_timing_msleep(_: u32) {}
+
+#[no_mangle]
+extern "C" fn eadk_random() -> u32 {
+    RANDOM.load(Ordering::Relaxed)
+}

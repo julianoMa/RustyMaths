@@ -45,7 +45,7 @@ WIDTH, HEIGHT = 320, 240
 # Le système d'une N0120, réduit à ce que `eadk::saved_data` lit pour trouver la zone des
 # scripts Python : l'emplacement B, l'en-tête de la mémoire vive et la zone elle-même.
 SLOT_B, SYSTEM_RAM, SCRIPTS, SCRIPTS_SIZE = 0x90420000, 0x24000000, 0x24010000, 43008
-PUSH_RECT, VBLANK, SCAN, SLEEP = 0x14, 0x15, 0x22, 0x31
+PUSH_RECT, VBLANK, SCAN, RANDOM, SLEEP = 0x14, 0x15, 0x22, 0x2D, 0x31
 
 # `!` est EXE, `o` OK, `T` la boîte à outils, `H` shift, `=` Retour, `#` Retour pendant un
 # calcul, `p` la puissance, `P` pi, `V` Var ; `e l s c t r` écrivent exp( ln( sin( cos( tan(
@@ -134,7 +134,8 @@ SPEEDS = ["lx)/(x+1)!>!====", "xp2*sx)!>!====", "tx)-1!v!====", "xtx)!>!!0,1!===
 
 
 class Calculator:
-    def __init__(self, data, keys, scripts=None):
+    def __init__(self, data, keys, scripts=None, random=0):
+        self.random = random
         self.keys, self.all_texts = list(keys), []
         self.scans, self.texts, self.log = 0, [], hashlib.sha256()
         # Entre deux attentes, l'application regarde le clavier pendant un calcul.
@@ -226,6 +227,8 @@ class Calculator:
             self.fill(a & 0xFFFF, a >> 16, b & 0xFFFF, b >> 16, color)
         elif call == SCAN:
             self.scan()
+        elif call == RANDOM:
+            self.uc.reg_write(UC_ARM_REG_R0, self.random)
         elif call == SLEEP:
             self.waited = True
         elif call != VBLANK:
@@ -286,7 +289,10 @@ def check_save():
     second = Calculator(data, "HH^!!!====", kept)
     second.run()
     after = bytes(second.uc.mem_read(SCRIPTS + 4, SCRIPTS_SIZE))
-    if not (kept.startswith(script) and kept == after and b"rustymaths.sav" in kept):
+    # Seule l'astuce de l'écran de lancement a changé, à côté du bit du thème.
+    name = b"rustymaths.sav\0"
+    changed = [i for i, (a, b) in enumerate(zip(kept, after)) if a != b]
+    if not (kept.startswith(script) and changed == [kept.find(name) + len(name) + 2]):
         raise RuntimeError("La zone des scripts Python a été abîmée.")
     if "clair" not in second.all_texts:
         raise RuntimeError("Le thème sombre n'a pas été gardé.")
@@ -297,7 +303,7 @@ def check_loading():
     """L'écran de lancement laisse place à l'accueil, sans toucher à rien."""
     with open(sys.argv[1], "rb") as file:
         data = file.read()
-    calculator = Calculator(data, " " * 10 + "=")
+    calculator = Calculator(data, " " * 20 + "=")
     calculator.run()
     # « rad » n'est écrit que sur l'accueil.
     if "rad" not in calculator.all_texts:

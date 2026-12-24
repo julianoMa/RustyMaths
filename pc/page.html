@@ -251,7 +251,7 @@ async function lancer() {
     // Un module neuf : comme sur la calculatrice, la mémoire repart de zéro.
     const { exports } = await WebAssembly.instantiate(module, {});
     reprendre(exports);
-    if (!exports.pc_start()) throw new Error("poids invalides");
+    if (!exports.pc_start(Math.random() * 2 ** 32)) throw new Error("poids invalides");
     if (eteinte) return;
     app = exports;
     afficher();

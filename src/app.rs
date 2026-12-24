@@ -132,6 +132,8 @@ pub struct App<'a> {
     model: Model<'a>,
     memory: &'a mut Memory,
     screen: Screen,
+    /// Astuce de l'écran de lancement.
+    tip: u8,
     /// L'aide des touches cache l'écran, qui revient quand on la ferme.
     help: bool,
     /// Écran déjà dessiné, pour n'effacer que quand il change.
@@ -168,6 +170,7 @@ impl<'a> App<'a> {
             model,
             memory,
             screen: Screen::Loading(0),
+            tip: 0,
             help: false,
             drawn: None,
             view: View::EMPTY,
@@ -201,15 +204,19 @@ impl<'a> App<'a> {
     /// Écrit aussitôt ce qui change : Home ferme l'application sans prévenir.
     fn save(&self) {
         if let Some(data) = eadk::saved_data() {
-            save::write(data, ui::is_dark(), &self.memory.history);
+            save::write(data, ui::is_dark(), self.tip, &self.memory.history);
         }
     }
 
-    /// Reprend le thème et l'historique, puis dessine.
+    /// Reprend le thème et l'historique, choisit une astuce, puis dessine.
     pub fn start(&mut self) {
-        if let Some(data) = eadk::saved_data() {
-            ui::set_dark(save::read(data, &mut self.memory.history));
+        let saved = eadk::saved_data().and_then(|d| save::read(d, &mut self.memory.history));
+        if let Some((dark, _)) = saved {
+            ui::set_dark(dark);
         }
+        self.tip = loading_view::pick_tip(saved.map(|(_, tip)| tip), eadk::random());
+        // Pour ne pas revoir la même au prochain lancement.
+        self.save();
         self.draw();
         // Une touche encore enfoncée au lancement ne compte pas.
         self.previous = Keys::scan();
@@ -805,7 +812,7 @@ impl<'a> App<'a> {
         let screen = discriminant(&self.screen);
         let changed = self.drawn.replace(screen) != Some(screen);
         if let Screen::Loading(step) = self.screen {
-            loading_view::draw(step, changed);
+            loading_view::draw(step, self.tip, changed);
             return;
         }
         if let Screen::Curve(column) = self.screen {

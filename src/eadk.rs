@@ -142,6 +142,12 @@ pub fn sleep_ms(ms: u32) {
     unsafe { eadk_timing_msleep(ms) }
 }
 
+/// Un nombre au hasard.
+pub fn random() -> u32 {
+    // SAFETY: appel système sans argument.
+    unsafe { eadk_random() }
+}
+
 /// Les octets gardés après la fermeture, si la calculatrice le permet.
 #[cfg(target_arch = "wasm32")]
 pub fn saved_data() -> Option<&'static mut [u8; save::SIZE]> {
@@ -206,4 +212,5 @@ extern "C" {
     );
     fn eadk_display_wait_for_vblank() -> bool;
     fn eadk_timing_msleep(ms: u32);
+    fn eadk_random() -> u32;
 }

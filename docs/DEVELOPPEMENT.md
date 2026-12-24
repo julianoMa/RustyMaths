@@ -91,10 +91,10 @@ fichier et la place prise sur la calculatrice. Pour le refaire avec un `rustymat
 - `src/pretty.rs`, `src/input.rs` : symboles et exposants, champ de saisie
 - `src/layout.rs` : fractions et racines dessinées comme sur papier, même pendant la saisie
 - `src/history.rs` : dernières fonctions étudiées
-- `src/save.rs` : thème et historique gardés à côté des scripts Python
+- `src/save.rs` : thème, dernière astuce et historique gardés à côté des scripts Python
 - `src/app.rs` : clavier et enchaînement des écrans
 - `src/table_view.rs`, `src/curve_view.rs`, `src/steps_view.rs`, `src/ui.rs` : dessin
-- `src/loading_view.rs` : écran de lancement ; son crabe est recopié de `assets/icon.png`
+- `src/loading_view.rs` : écran de lancement et ses astuces ; son crabe est recopié de `assets/icon.png`
 - `ia/` : le modèle, dans son propre paquet
 - `outils/emuler.py` : essai de l'application sans calculatrice
 - `src/eadk.rs` : appels système de la calculatrice
