@@ -9,7 +9,7 @@ rustflags = [
     "-C", "target-cpu=cortex-m7",
     # Le FPU de la N0110 ne connaît pas les f64 : ils sont calculés en logiciel.
     # rustc avertit que l'option est instable ; elle ne touche pas les f32.
-    "-C", "target-feature=-fp64,+no-movt",
+    "-C", "target-feature=-fp64",
     "-C", "force-unwind-tables=no",
     "-C", "link-arg=--relocatable",
     "-C", "link-arg=-no-gc-sections",

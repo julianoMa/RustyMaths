@@ -43,6 +43,14 @@ Le moteur ne dépend pas de la calculatrice. Indiquez la cible de votre machine
 
     cargo test --workspace --release --target x86_64-unknown-linux-gnu
 
+Le workflow essaie aussi l'application elle-même sur un processeur émulé : il tape des
+calculs, vérifie qu'elle se ferme avec Retour, et affiche la pile utilisée, la taille du
+fichier et la place prise sur la calculatrice. Pour le refaire avec un `rustymaths.nwa` :
+
+    pip install unicorn
+    npx nwlink@1.0.0 nwa-bin -ts 0x10000000 rustymaths.nwa app.bin
+    python outils/emuler.py app.bin --ecrans
+
 ## Organisation
 
 - `ia/src/model.rs` : le transformer (poids int4/int3, cache KV en int4)
@@ -57,6 +65,8 @@ Le moteur ne dépend pas de la calculatrice. Indiquez la cible de votre machine
 - `src/pretty.rs`, `src/input.rs` : écriture mathématique, champ de saisie
 - `src/app.rs` : clavier et enchaînement des écrans
 - `src/table_view.rs`, `src/curve_view.rs`, `src/ui.rs` : dessin
+- `ia/` : le modèle, dans son propre paquet
+- `outils/emuler.py` : essai de l'application sans calculatrice
 - `src/eadk.rs` : appels système de la calculatrice
 - `assets/icon.png` : icône en pixel art, 55 x 56
 
