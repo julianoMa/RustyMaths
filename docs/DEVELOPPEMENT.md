@@ -77,6 +77,7 @@ fichier et la place prise sur la calculatrice. Pour le refaire avec un `rustymat
 - `src/study/exact.rs` : réponses calculées sans l'IA
 - `src/study/steps/` : étapes de calcul, tirées du calcul exact et jamais de l'IA
 - `src/study/steps/inequality.rs` : inéquations, d'après le tableau de signe
+- `src/study/steps/full.rs` : étude complète, d'après le tableau de variation
 - `src/study/steps/tangent.rs` : tangente en un point
 - `src/study/steps/complex.rs` : calculs avec i, formes et racines complexes
 - `src/study/integral.rs` : valeur approchée d'une intégrale

@@ -104,6 +104,16 @@ const [page_pc, dossier] = process.argv.slice(2);
   await touches("3");
   await ecran("raccourci");
 
+  // Étude complète, jusqu'aux variations, puis le tableau.
+  await relancer();
+  await page.keyboard.type("(x^2+1)/(x-4)");
+  await touches("Enter", "9");
+  await ecran("etude");
+  await touches(...Array(9).fill("ArrowDown"));
+  await ecran("etude-variations");
+  await touches("Enter");
+  await ecran("etude-tableau");
+
   // L'aide des touches, ouverte puis fermée.
   await touches("h");
   await ecran("aide");

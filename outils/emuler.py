@@ -103,6 +103,9 @@ SESSIONS = [
     "sx)*e-x)!2P/4!vvvv!<<<o>o--======",
     "r(xp2+1)/x)!21!!=V-2!!===",
     "rx)!20!!=====",
+    # Étude complète, jusqu'en bas, avec le tableau, la courbe et un intervalle.
+    "(xp2+1)/(x-4)!9vvvvvvvvvvvvvvvvvvvv!>!=======",
+    "xp2*exp2x)*s3x)!9vvvvvvvvV0,3!v!!=======",
     # Nombres complexes.
     "(1+2i)(3-i)!vvvvvvvv^====",
     "((1+r3)i)/(1-i))p5+e2iP/3)!vvvvvvvvvvvvvvvvvvvv====",

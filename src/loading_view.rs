@@ -18,7 +18,7 @@ static TIPS: [&str; 12] = [
     "Astuce : Outils change de thème",
     "Accueil : Haut rouvre tes fonctions",
     "Accueil : i ouvre les nombres complexes",
-    "Accueil : EXE puis 1 à 8 ouvre une question",
+    "Accueil : EXE puis 1 à 9 ouvre une question",
     "Résultat : EXE montre les étapes",
     "Tableau : EXE dessine la courbe",
     "Variations : Var change l'intervalle",

@@ -24,6 +24,8 @@ Tape une fonction, choisis une question, et RustyMaths te donne :
 - l'équation d'une **tangente**, tracée sur la courbe ;
 - le détail d'un calcul avec des **nombres complexes**, et toutes leurs écritures ;
 - son **tableau de signe** ou son **tableau de variation**, avec les valeurs ;
+- son **étude complète**, comme au bac : ensemble de définition, limites, dérivée, signe de
+  la dérivée et variations ;
 - sa **courbe**, avec les points importants : tu peux zoomer et t'y déplacer ;
 - les **étapes du calcul**, avec les règles utilisées.
 
@@ -76,7 +78,7 @@ RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est p
 
 1. Tape ta fonction, par exemple `x^3-3x+1`, puis appuie sur `EXE`.
 2. Choisis une question avec les flèches, puis appuie sur `EXE`. Elles sont rangées par
-   chapitres. Plus rapide : tape son numéro, de `1` à `8`.
+   chapitres. Plus rapide : tape son numéro, de `1` à `9`.
 3. Appuie sur `Retour` pour revenir en arrière.
 
 **Écrire une fraction ou une puissance.** Tape `/` ou `^` : la formule se dessine comme sur
@@ -97,6 +99,10 @@ fonction soit définie partout entre les deux.
 **Résoudre une inéquation.** Choisis `Inéquation`, puis `<`, `≤`, `>` ou `≥` avec `↑` et `↓`.
 Tape le second membre, avec ou sans `x`, ou laisse vide pour comparer à 0. `EXE` donne les
 solutions, puis le tableau de signe qui les justifie.
+
+**Faire l'étude complète.** Choisis `Étude` : tout s'affiche à la suite, de l'ensemble de
+définition aux extremums. `↑` et `↓` font défiler, `EXE` ouvre le tableau de variation, puis la
+courbe, et `Var` choisit l'intervalle.
 
 **Trouver une tangente.** Choisis `Tangente` et tape l'abscisse du point, comme `2` ou `π/4`.
 L'équation s'affiche avec le calcul, puis `EXE` trace la tangente en vert sur la courbe.

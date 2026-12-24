@@ -34,6 +34,8 @@ static INPUT_KEYS: [(Key, &str); 31] = [
 enum Question {
     Ask(Task),
     Study(Kind),
+    /// Dérivée, signe, variations et limites à la suite.
+    FullStudy,
     Inequality,
     Tangent,
     /// Un calcul avec i, sur son propre écran.
@@ -97,6 +99,7 @@ static SECTIONS: [Section; 4] = [
         tiles: &[
             tile(Question::Ask(Task::Limit), Key::Seven, "7", "Limite"),
             tile(Question::Ask(Task::Primitive), Key::Eight, "8", "Primitive"),
+            tile(Question::FullStudy, Key::Nine, "9", "Étude"),
         ],
     },
     Section {
@@ -170,7 +173,7 @@ static HELP: [(&str, &str); 12] = [
     ("Outils", "Passer au thème "),
     ("Retour", "Revenir, effacer, stopper, quitter"),
     ("Haut", "Accueil : historique"),
-    ("1 à 8", "Accueil, après EXE : une question"),
+    ("1 à 9", "Accueil, après EXE : une question"),
     ("i", "Accueil : nombres complexes"),
     ("EXE", "Résultat : étapes, tableau, courbe"),
     ("Var", "Résultat : autre point ou bornes"),
@@ -350,7 +353,12 @@ impl<'a> App<'a> {
 
     /// La question a-t-elle un point, un intervalle ou un second membre ?
     fn has_detail(&self) -> bool {
-        self.asks_first() || matches!(self.question(), Question::Study(_))
+        self.asks_first() || self.has_interval()
+    }
+
+    /// Peut-on choisir l'intervalle de l'étude ?
+    fn has_interval(&self) -> bool {
+        matches!(self.question(), Question::Study(_) | Question::FullStudy)
     }
 
     /// Faut-il le demander avant de calculer ?
@@ -461,7 +469,8 @@ impl<'a> App<'a> {
                 Some(column) => self.screen = Screen::Table(column),
                 None if enter => self.open_curve(column),
                 None if pressed.contains(Key::Back) => {
-                    let report = self.question() == Question::Inequality;
+                    let report =
+                        matches!(self.question(), Question::Inequality | Question::FullStudy);
                     self.screen = if report { Screen::Report(0) } else { Screen::Home };
                 }
                 None => self.leave(pressed),
@@ -583,7 +592,7 @@ impl<'a> App<'a> {
             } else {
                 edit(&mut self.right, pressed);
             }
-        } else if matches!(question, Question::Study(_)) {
+        } else if self.has_interval() {
             edit(&mut self.interval, pressed);
         } else {
             edit(&mut self.point, pressed);
@@ -717,7 +726,7 @@ impl<'a> App<'a> {
         let (field, mistake) = match question {
             Question::Ask(Task::Limit) => (Field::Point, work.point_mistake(self.point.as_bytes())),
             Question::Tangent => (Field::Point, work.number_mistake(self.point.as_bytes())),
-            Question::Study(_) => {
+            Question::Study(_) | Question::FullStudy => {
                 (Field::Interval, work.interval_mistake(self.interval.as_bytes()))
             }
             Question::Inequality if !self.right.is_empty() => {
@@ -769,7 +778,7 @@ impl<'a> App<'a> {
     /// Le champ dont dépend la réponse, en plus de f(x).
     fn detail(&self) -> &[u8] {
         match self.question() {
-            Question::Study(_) => self.interval.as_bytes(),
+            Question::Study(_) | Question::FullStudy => self.interval.as_bytes(),
             Question::Inequality => self.right.as_bytes(),
             _ if self.needs_point() => self.point.as_bytes(),
             _ => b"",
@@ -835,6 +844,7 @@ impl<'a> App<'a> {
         let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
         let done = match question {
             Question::Study(kind) => work.study(kind, expr, self.interval.as_bytes()),
+            Question::FullStudy => work.full_study(expr, self.interval.as_bytes()),
             Question::Inequality => {
                 work.inequality(expr, Relation::ALL[self.relation], self.right.as_bytes())
             }
@@ -986,6 +996,7 @@ impl<'a> App<'a> {
             Screen::Steps(..) => "Étapes",
             Screen::Mistake(..) => "À corriger",
             Screen::Complex(_) | Screen::Forms(_) => "Complexes",
+            _ if self.question() == Question::FullStudy => "Étude complète",
             _ => name,
         });
 
@@ -1030,6 +1041,7 @@ impl<'a> App<'a> {
             &Screen::Report(top) => {
                 let (enter, var) = match self.question() {
                     Question::Tangent => ("EXE : courbe", "Var : point"),
+                    Question::FullStudy => ("EXE : tableau", "Var : bornes"),
                     _ => ("EXE : tableau", "Var : modifier"),
                 };
                 if let Some(work) = self.memory.workspace() {
@@ -1054,6 +1066,7 @@ impl<'a> App<'a> {
                 }
                 let right = match self.question() {
                     Question::Inequality => "Retour : solutions",
+                    Question::FullStudy => "Retour : étude",
                     _ => "Var : bornes",
                 };
                 ui::help("<> : colonne", "EXE : courbe", right);
@@ -1087,7 +1100,7 @@ impl<'a> App<'a> {
             Screen::Bounds => ui::field(&self.bounds, 76, true),
             Screen::Detail => match self.question() {
                 Question::Inequality => ui::field(&self.right, 116, true),
-                Question::Study(_) => ui::field(&self.interval, 76, true),
+                Question::Study(_) | Question::FullStudy => ui::field(&self.interval, 76, true),
                 _ => ui::field(&self.point, 76, true),
             },
             _ => return,
@@ -1122,7 +1135,7 @@ impl<'a> App<'a> {
         if self.choosing && self.expr.is_empty() {
             ui::help("EXE : ouvrir", "", "Retour : écrire f(x)");
         } else if self.choosing {
-            ui::help("EXE ou 1-8 : ouvrir", "", "Retour : modifier f(x)");
+            ui::help("EXE ou 1-9 : ouvrir", "", "Retour : modifier f(x)");
         } else if self.can_quit() {
             ui::help("shift : aide", "", "Retour : quitter");
         } else {
@@ -1169,7 +1182,7 @@ impl<'a> App<'a> {
             self.draw_inequality();
             return;
         }
-        if matches!(self.question(), Question::Study(_)) {
+        if self.has_interval() {
             small("Bornes de l'intervalle, a,b", 10, 58, MUTED, BACKGROUND);
             self.draw_field();
             small("Exemples : 0,5 ou -π,π ou 1,∞", 10, 138, MUTED, BACKGROUND);
@@ -1360,7 +1373,7 @@ impl<'a> App<'a> {
     fn draw_result_help(&self, has_steps: bool) {
         let detail = match self.question() {
             Question::Ask(Task::Limit) | Question::Tangent => "Var : point",
-            Question::Study(_) => "Var : bornes",
+            Question::Study(_) | Question::FullStudy => "Var : bornes",
             Question::Inequality => "Var : modifier",
             _ => "",
         };

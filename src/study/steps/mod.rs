@@ -17,6 +17,7 @@ use crate::text::Text;
 
 mod complex;
 mod derive;
+mod full;
 mod inequality;
 mod limit;
 mod primitive;

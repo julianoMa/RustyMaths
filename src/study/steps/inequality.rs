@@ -1,7 +1,7 @@
 //! Inéquations, résolues avec le tableau de signe de la différence des deux membres.
 use super::Workspace;
 use crate::expr::{Id, Node};
-use crate::study::{Error, Kind, Mark, Table, Value, Zone};
+use crate::study::{Column, Error, Kind, Mark, Table, Value, Zone};
 use crate::text::Text;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -36,7 +36,7 @@ impl Relation {
     }
 }
 
-type Set = Text<160>;
+pub(super) type Set = Text<160>;
 
 impl Workspace {
     /// Résout `left relation right` ; un second membre vide vaut 0. Les solutions et la
@@ -127,7 +127,7 @@ impl Workspace {
     }
 }
 
-fn push_bound(x: &Value, out: &mut Set) -> bool {
+pub(super) fn push_bound<const N: usize>(x: &Value, out: &mut Text<N>) -> bool {
     match x {
         Value::PlusInfinity => out.push(b"+oo"),
         Value::MinusInfinity => out.push(b"-oo"),
@@ -138,12 +138,24 @@ fn push_bound(x: &Value, out: &mut Set) -> bool {
 }
 
 /// Ensemble des solutions, comme `]-oo,1[U{2}`. `None` s'il est trop long.
-fn solutions(table: &Table, relation: Relation) -> Option<Set> {
+pub(super) fn solutions(table: &Table, relation: Relation) -> Option<Set> {
+    let zone = |zone| matches!(zone, Zone::Sign(sign) if relation.accepts(sign));
+    set_where(table, zone, |column, beside| match column.mark {
+        Mark::Undefined => false,
+        Mark::Zero => relation.accepts(0),
+        // Même signe que juste à côté, là où f est définie.
+        Mark::Plain => beside,
+    })
+}
+
+/// Réunion des zones et des colonnes choisies ; `point` sait si une zone voisine l'est.
+pub(super) fn set_where(
+    table: &Table,
+    zone: impl Fn(Zone) -> bool,
+    point: impl Fn(&Column, bool) -> bool,
+) -> Option<Set> {
     let (columns, zones) = (table.columns(), table.zones());
-    let zone = |i: Option<usize>| match i.and_then(|i| zones.get(i)) {
-        Some(Zone::Sign(sign)) => relation.accepts(*sign),
-        _ => false,
-    };
+    let zone = |i: Option<usize>| i.and_then(|i| zones.get(i)).is_some_and(|&z| zone(z));
     let mut set = Set::new();
     let begin = |set: &mut Set, open: &[u8], x: &Value| {
         let first = set.is_empty();
@@ -151,13 +163,7 @@ fn solutions(table: &Table, relation: Relation) -> Option<Set> {
     };
     for (i, column) in columns.iter().enumerate() {
         let (before, after) = (zone(i.checked_sub(1)), zone(Some(i)));
-        let here = match column.mark {
-            _ if column.at.is_infinite() => false,
-            Mark::Undefined => false,
-            Mark::Zero => relation.accepts(0),
-            // Même signe que juste à côté, là où f est définie.
-            Mark::Plain => before || after,
-        };
+        let here = column.at.is_finite() && point(column, before || after);
         if before && !(here && after) {
             let close: &[u8] = if here { b"]" } else { b"[" };
             (set.push(b",") && push_bound(&column.x, &mut set) && set.push(close)).then_some(())?;
