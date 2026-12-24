@@ -158,7 +158,12 @@ const [page_pc, dossier] = process.argv.slice(2);
   await ecran("integrale");
   await touches("v", "Backspace", "2", "Enter");
   await ecran("integrale-impossible");
-  await touches("b");
+  // Les paramètres, par-dessus : thème sombre, puis une autre couleur.
+  await touches("b", "ArrowRight");
+  await ecran("parametres");
+  await touches("ArrowDown", "ArrowRight", "ArrowRight");
+  await ecran("parametres-couleur");
+  await touches("Escape");
   await ecran("sombre");
 
   // Clavier français : l'accent circonflexe attend la touche suivante.

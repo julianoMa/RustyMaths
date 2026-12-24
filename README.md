@@ -30,7 +30,7 @@ Tape une fonction, choisis une question, et RustyMaths te donne :
 - les **étapes du calcul**, avec les règles utilisées.
 
 Les fractions et les racines sont écrites comme sur papier. Tu peux aussi retrouver tes
-dernières fonctions dans l'**historique** et passer au **thème sombre**.
+dernières fonctions dans l'**historique**, passer au **thème sombre** et choisir ta **couleur**.
 
 | Choisir une question | Dérivée |
 | :---: | :---: |
@@ -124,12 +124,13 @@ reviens à ta question, sans rien perdre.
 **Retrouver une touche.** La touche `shift` affiche l'aide de toutes les touches, sur un seul
 écran. Appuie sur n'importe quelle touche pour revenir où tu étais.
 
-**Changer de thème.** La touche boîte à outils passe du thème clair au thème sombre, sur
-tous les écrans.
+**Changer le thème ou la couleur.** La touche boîte à outils ouvre les paramètres, sur tous
+les écrans. Choisis un réglage avec `↑` et `↓`, change-le avec `←` et `→`, puis reviens où tu
+étais avec `Retour`. Il y a cinq couleurs, chacune en clair et en sombre.
 
 **Quitter.** Sur le champ `f(x)`, appuie sur `Retour` pour l'effacer, puis encore sur
 `Retour` pour sortir aussitôt. C'est plus rapide que la touche `Home`, et c'est la façon
-recommandée. L'historique et le thème sont gardés.
+recommandée. L'historique et les paramètres sont gardés.
 
 **Où sont-ils gardés ?** Dans un petit fichier `rustymaths.sav`, à côté de tes scripts Python :
 il prend moins de 500 octets, et l'application ne touche pas à tes scripts. Il disparaît avec

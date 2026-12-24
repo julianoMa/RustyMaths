@@ -1,4 +1,4 @@
-//! Ce qui est gardé après la fermeture : le thème, la dernière astuce et l'historique.
+//! Ce qui est gardé après la fermeture : les réglages, la dernière astuce et l'historique.
 //!
 //! La calculatrice range ses scripts Python dans une zone de sa mémoire vive, en
 //! enregistrements : taille sur deux octets, nom suivi d'un zéro, contenu. Une taille
@@ -8,10 +8,22 @@ use crate::history::{History, CAPACITY};
 
 const NAME: &[u8] = b"rustymaths.sav\0";
 const EXPR: usize = 64;
-/// Version, thème (un bit) et astuce (les sept autres), nombre de fonctions, puis pour chacune sa longueur et son texte.
+/// Version, thème (un bit) et astuce (les sept autres), nombre de fonctions (trois bits) et
+/// couleur (les trois suivants), puis pour chaque fonction sa longueur et son texte. Les
+/// premières versions laissaient à zéro les bits de la couleur : leurs fichiers se lisent
+/// toujours.
 pub const SIZE: usize = 4 + CAPACITY * EXPR;
 const VERSION: [u8; 2] = *b"R1";
 const RECORD: usize = 2 + NAME.len() + SIZE;
+
+/// Les réglages, et l'astuce du dernier lancement.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Settings {
+    pub dark: bool,
+    pub tip: u8,
+    /// Numéro de la couleur de l'application, de 0 à 7.
+    pub color: u8,
+}
 
 fn size_at(records: &[u8], at: usize) -> Option<usize> {
     Some(u16::from_le_bytes([*records.get(at)?, *records.get(at + 1)?]) as usize)
@@ -50,11 +62,11 @@ pub fn find(records: &mut [u8]) -> Option<&mut [u8; SIZE]> {
     free[..RECORD].last_chunk_mut()
 }
 
-pub fn write(data: &mut [u8; SIZE], dark: bool, tip: u8, history: &History) {
+pub fn write(data: &mut [u8; SIZE], settings: &Settings, history: &History) {
     let items = history.items();
     data[..2].copy_from_slice(&VERSION);
-    data[2] = tip << 1 | dark as u8;
-    data[3] = items.len() as u8;
+    data[2] = settings.tip << 1 | settings.dark as u8;
+    data[3] = (settings.color & 7) << 3 | items.len() as u8;
     for (slot, item) in data[4..].chunks_exact_mut(EXPR).zip(items) {
         let text = item.as_bytes();
         slot[0] = text.len() as u8;
@@ -62,12 +74,12 @@ pub fn write(data: &mut [u8; SIZE], dark: bool, tip: u8, history: &History) {
     }
 }
 
-/// Reprend l'historique et renvoie le thème et l'astuce. Des données abîmées sont ignorées.
-pub fn read(data: &[u8; SIZE], history: &mut History) -> Option<(bool, u8)> {
+/// Reprend l'historique et renvoie les réglages. Des données abîmées sont ignorées.
+pub fn read(data: &[u8; SIZE], history: &mut History) -> Option<Settings> {
     if data[..2] != VERSION {
         return None;
     }
-    let count = (data[3] as usize).min(CAPACITY);
+    let count = ((data[3] & 7) as usize).min(CAPACITY);
     // Du plus ancien au plus récent.
     for slot in data[4..].chunks_exact(EXPR).take(count).rev() {
         let text = slot.get(1..=slot[0] as usize).unwrap_or(&[]);
@@ -75,7 +87,7 @@ pub fn read(data: &[u8; SIZE], history: &mut History) -> Option<(bool, u8)> {
             history.push(text);
         }
     }
-    Some((data[2] & 1 == 1, data[2] >> 1))
+    Some(Settings { dark: data[2] & 1 == 1, tip: data[2] >> 1, color: data[3] >> 3 & 7 })
 }
 
 #[cfg(test)]
@@ -103,9 +115,10 @@ mod tests {
         let mut data = [0; SIZE];
         let mut empty = History::new();
         assert!(read(&data, &mut empty).is_none() && empty.items().is_empty());
-        write(&mut data, true, 5, &history);
+        let settings = Settings { dark: true, tip: 5, color: 4 };
+        write(&mut data, &settings, &history);
         let mut found = History::new();
-        assert_eq!(read(&data, &mut found), Some((true, 5)));
+        assert_eq!(read(&data, &mut found), Some(settings));
         assert_eq!(texts(&found), texts(&history));
         // Des données quelconques ne font rien planter.
         for i in 2..SIZE {
@@ -113,6 +126,20 @@ mod tests {
             data[i] = 255;
             read(&data, &mut History::new());
         }
+    }
+
+    /// Un fichier écrit avant le choix de la couleur.
+    #[test]
+    fn ancienne_version() {
+        let mut data = [0; SIZE];
+        data[..4].copy_from_slice(&[b'R', b'1', 5 << 1 | 1, 7]);
+        for (slot, digit) in data[4..].chunks_exact_mut(EXPR).zip(b'1'..) {
+            slot[..2].copy_from_slice(&[1, digit]);
+        }
+        let mut found = History::new();
+        let settings = Settings { dark: true, tip: 5, ..Settings::default() };
+        assert_eq!(read(&data, &mut found), Some(settings));
+        assert_eq!(texts(&found), ["1", "2", "3", "4", "5", "6", "7"]);
     }
 
     #[test]

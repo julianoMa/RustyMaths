@@ -15,7 +15,7 @@ const SLOW_STEPS: i32 = 78;
 /// Une par lancement. Au plus 44 caractères, sans accent circonflexe (voir `ui::text`).
 static TIPS: [&str; 12] = [
     "Astuce : shift montre toutes les touches",
-    "Astuce : Outils change de thème",
+    "Astuce : Outils change thème et couleur",
     "Accueil : Haut rouvre tes fonctions",
     "Accueil : i ouvre les nombres complexes",
     "Accueil : EXE puis 1 à 9 ouvre une question",
