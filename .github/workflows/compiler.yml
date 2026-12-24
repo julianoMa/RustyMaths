@@ -1,0 +1,61 @@
+name: Compiler
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compiler-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Installer Rust
+        run: rustup update stable --no-self-update && rustup default stable
+      - name: Tester le moteur
+        run: cargo test --release --locked --target x86_64-unknown-linux-gnu
+
+  application:
+    name: Application
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Installer Rust
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          rustup target add thumbv7em-none-eabihf
+      - name: Compiler
+        run: |
+          cargo build --release --locked
+          cp target/thumbv7em-none-eabihf/release/rustymaths rustymaths.nwa
+      - name: Vérifier la taille (moins de 2,5 Mo)
+        run: |
+          taille=$(stat -c %s rustymaths.nwa)
+          echo "rustymaths.nwa : $taille octets" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$taille" -ge 2500000 ]; then
+            echo "::error::rustymaths.nwa dépasse la limite de 2,5 Mo ($taille octets)"
+            exit 1
+          fi
+      # Même édition de liens que lors de l'installation sur la calculatrice.
+      - name: Vérifier que nwlink accepte le fichier
+        run: npx --yes -- nwlink@1.0.0 nwa-elf rustymaths.nwa "$RUNNER_TEMP/rustymaths.elf"
+      # archive: false donne directement le .nwa, sans zip.
+      - uses: actions/upload-artifact@v7
+        with:
+          path: rustymaths.nwa
+          archive: false
+          if-no-files-found: error

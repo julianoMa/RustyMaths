@@ -20,6 +20,10 @@ directement un fichier `.nwa` : il suffit de le renommer pour le partager.
 `discard.ld` retire du fichier le débogage et le bitcode : l'application pèse
 moins de 2,5 Mo.
 
+GitHub compile aussi l'application à chaque pull request et à chaque changement de
+`main`. Dans l'onglet `Actions`, ouvrez la dernière exécution de `Compiler` et
+téléchargez `rustymaths.nwa` en bas de la page (il faut être connecté à GitHub).
+
 ## Installer sur la calculatrice
 
 Branchez la calculatrice en USB, puis :
