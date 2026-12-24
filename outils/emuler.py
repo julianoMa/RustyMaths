@@ -101,6 +101,8 @@ SESSIONS = [
     # Fautes de saisie, corrigées aussitôt.
     "x+*2!!T3!!====",
     "xp2-1!vv!V3,1!!T====",
+    # Raccourcis de la grille ; 9 et 0 n'y font rien.
+    "xp2-5x+6!901=2=6=81!=4====",
     # Fractions modifiées au milieu, et une expression qui défile.
     "1/(1/(1/x+1)+2)<<<<<<<<<<<x>>>>>>!!====",
     "x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x<<<<<<<<<<!!====",

@@ -90,6 +90,14 @@ const [page_pc, dossier] = process.argv.slice(2);
   await touches("Enter", "ArrowDown", "Enter");
   await ecran("racines-complexes");
 
+  // Un chiffre ouvre une question de la grille : 6 pour les variations.
+  await relancer();
+  await page.keyboard.type("x^3-3x+1");
+  await touches("Enter");
+  await ecran("grille");
+  await touches("6");
+  await ecran("raccourci");
+
   // Fractions et puissances pendant la frappe, avec une case vide puis le curseur au milieu.
   await relancer();
   await page.keyboard.type("x^(1/2)+(x+1)/");

@@ -75,7 +75,8 @@ RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est p
 ## Utilisation
 
 1. Tape ta fonction, par exemple `x^3-3x+1`, puis appuie sur `EXE`.
-2. Choisis une question avec les flèches, puis appuie sur `EXE`.
+2. Choisis une question avec les flèches, puis appuie sur `EXE`. Plus rapide : tape son
+   numéro, de `1` à `8`.
 3. Appuie sur `Retour` pour revenir en arrière.
 
 **Écrire une fraction ou une puissance.** Tape `/` ou `^` : la formule se dessine comme sur

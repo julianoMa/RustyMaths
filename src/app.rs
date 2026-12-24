@@ -56,6 +56,10 @@ struct Tile {
     hint: &'static str,
 }
 
+/// Touches qui ouvrent une question de la grille, dans l'ordre.
+const TILE_KEYS: [Key; 8] =
+    [Key::One, Key::Two, Key::Three, Key::Four, Key::Five, Key::Six, Key::Seven, Key::Eight];
+
 /// Grille de deux colonnes, ligne par ligne.
 static TILES: [Tile; 8] = [
     Tile { question: Question::Ask(Task::Derive), name: "Dérivée", hint: "f'(x)" },
@@ -328,7 +332,11 @@ impl<'a> App<'a> {
             }
             return;
         }
-        if enter {
+        let shortcut = TILE_KEYS.iter().position(|&key| pressed.contains(key));
+        if let Some(tile) = shortcut {
+            self.tile = tile;
+        }
+        if enter || shortcut.is_some() {
             if self.asks_first() {
                 self.screen = Screen::Detail;
             } else {
@@ -344,6 +352,8 @@ impl<'a> App<'a> {
             self.tile -= self.tile % 2;
         } else if pressed.contains(Key::Right) {
             self.tile |= 1;
+        } else if pressed.contains(Key::Zero) || pressed.contains(Key::Nine) {
+            // Sans question : ne pas l'écrire dans f(x), à côté des raccourcis.
         } else {
             self.type_in(pressed);
         }
@@ -783,7 +793,12 @@ impl<'a> App<'a> {
             if selected {
                 frame(x + 1, y + 1, 148, 25, ui::ACCENT);
             }
-            small(tile.name, x + 8, y + 6, TEXT, bg);
+            // Pendant la saisie, un chiffre s'écrit dans f(x).
+            if self.choosing {
+                let number = [b'1' + i as u8];
+                small(core::str::from_utf8(&number).unwrap_or(""), x + 7, y + 6, ui::ACCENT, bg);
+            }
+            small(tile.name, x + 20, y + 6, TEXT, bg);
             small_right(tile.hint, x + 142, y + 6, hint, bg);
             if tile.question == Question::Study(Kind::Variation) {
                 ui::arrow(x + 112, y + 17, x + 122, y + 7, 5, hint);
@@ -791,7 +806,7 @@ impl<'a> App<'a> {
             }
         }
         if self.choosing {
-            ui::help("EXE : ouvrir", "", "Retour : modifier f(x)");
+            ui::help("EXE ou 1-8 : ouvrir", "", "Retour : modifier f(x)");
         } else if self.can_quit() {
             let theme = if ui::is_dark() { "clair" } else { "sombre" };
             ui::help("Outils : thème", "", "Retour : quitter");
