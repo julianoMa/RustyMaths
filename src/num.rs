@@ -119,6 +119,12 @@ impl Num {
         self.e as f64 + libm::log2(abs(self.m))
     }
 
+    /// Range les valeurs absolues comme `log2`, mais sans calcul (aucune ne doit être nulle).
+    pub fn magnitude(self) -> (i64, u64) {
+        // `m` est entre 1 et 2 : ses bits sont dans le même ordre que sa valeur.
+        (self.e, abs(self.m).to_bits())
+    }
+
     pub fn neg(self) -> Self {
         Self { m: -self.m, ..self }
     }
@@ -366,6 +372,19 @@ mod tests {
         assert!((big.log2() - 1e6 * LOG2_E).abs() < 1e-6);
         assert!((big.div(big).value() - 1.0).abs() < 1e-9);
         assert_eq!(Num::new(-1e6, 0.0).exp().sign(), 1);
+    }
+
+    #[test]
+    fn ordre_des_grandeurs() {
+        let sorted = [1e-300, 0.3, 0.999, 1.0, 1.5, 2.0, 3.0, 1e6, 1e300];
+        for (i, a) in sorted.into_iter().enumerate() {
+            for (j, b) in sorted.into_iter().enumerate() {
+                let (a, b) = (Num::new(a, 0.0), Num::new(-b, 0.0));
+                assert_eq!(a.magnitude().cmp(&b.magnitude()), i.cmp(&j));
+            }
+        }
+        let big = Num::new(1e6, 0.0).exp();
+        assert!(big.magnitude() > Num::new(1e300, 0.0).magnitude());
     }
 
     #[test]

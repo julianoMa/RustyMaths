@@ -489,7 +489,8 @@ impl Workspace {
                     from = Some(x1);
                 } else if let Some((x0, y0)) = before {
                     // La courbe s'est approchée de l'axe puis éloignée.
-                    if y0.sign() == y1.sign() && y1.log2() <= y0.log2() && y1.log2() <= y.log2() {
+                    let low = y1.magnitude();
+                    if y0.sign() == y1.sign() && low <= y0.magnitude() && low <= y.magnitude() {
                         from = Some(x0);
                     }
                 }

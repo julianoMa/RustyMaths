@@ -51,7 +51,8 @@ fn same(a: Num, b: Num) -> Option<bool> {
     if !difference.is_known() {
         return None;
     }
-    let larger = if a.maybe_zero() || !b.maybe_zero() && b.log2() > a.log2() { b } else { a };
+    let bigger = !b.maybe_zero() && b.magnitude() > a.magnitude();
+    let larger = if a.maybe_zero() || bigger { b } else { a };
     if larger.maybe_zero() {
         return (larger.error() == 0.0 && difference.error() == 0.0).then_some(true);
     }
