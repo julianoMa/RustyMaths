@@ -123,7 +123,7 @@ const [page_pc, dossier] = process.argv.slice(2);
 
   // Une primitive confiée à l'IA, qui se trompe : la réponse reste cachée.
   await relancer();
-  await page.keyboard.type("lx)/(x+1)");
+  await page.keyboard.type("lx)/(x^2+1)");
   await touches("Enter", "ArrowRight");
   await ecran("ia-saisie");
   const debut = Date.now();

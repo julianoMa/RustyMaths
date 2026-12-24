@@ -68,6 +68,15 @@ impl Workspace {
         self.exprs.parse(expr).is_ok_and(|f| self.exprs.has_no_primitive(f))
     }
 
+    /// L'IA ne sait pas écrire les racines d'un polynôme de degré 3 ou plus que `exact` a
+    /// dû arrondir. La mémoire doit venir d'être initialisée.
+    #[inline(never)]
+    pub fn has_hard_roots(&mut self, expr: &[u8]) -> bool {
+        let Ok(f) = self.exprs.parse(expr) else { return false };
+        let poly = self.exprs.exact_polynomial(f, 0);
+        poly.is_some_and(|poly| poly[3..].iter().any(|c| c.0 != 0))
+    }
+
     fn write_solutions<const N: usize>(&mut self, f: Id, out: &mut Text<N>) -> Result<bool, Error> {
         let mut zeros = self.find_zeros(f)?;
         let mut len = 0;

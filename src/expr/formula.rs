@@ -464,7 +464,7 @@ impl Exprs {
     }
 }
 
-fn multiply(a: &RatPoly, b: &RatPoly) -> Option<RatPoly> {
+pub(super) fn multiply(a: &RatPoly, b: &RatPoly) -> Option<RatPoly> {
     let mut out = ZERO;
     for (i, &a) in a.iter().enumerate().filter(|(_, a)| a.0 != 0) {
         for (j, &b) in b.iter().enumerate().filter(|(_, b)| b.0 != 0) {

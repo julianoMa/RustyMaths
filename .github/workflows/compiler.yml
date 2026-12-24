@@ -63,11 +63,12 @@ jobs:
           npx --yes -- nwlink@1.0.0 nwa-elf rustymaths.nwa app.elf
           python3 -m venv venv && venv/bin/pip install --quiet unicorn==2.1.4
           venv/bin/python outils/emuler.py app.bin | tee essai.txt
-          venv/bin/python outils/emuler.py app.bin --vitesse | tee -a essai.txt
+          venv/bin/python outils/emuler.py app.bin --vitesse | tee vitesse.txt
           fichier=$(stat -c %s rustymaths.nwa)
           calculatrice=$(stat -c %s app.bin)
           memoire=$((0x$(nm app.elf | awk '$3 == "_heap_start" { print $1 }') - 0x20000000))
           echo "::notice title=Tailles::fichier $fichier, calculatrice $calculatrice, mémoire fixe $memoire (octets)"
+          echo "::notice title=Vitesse::$(sed -z 's/\n/%0A/g' vitesse.txt)"
           echo "::notice title=Essai::$(sed -z 's/\n/%0A/g' essai.txt)"
       # archive: false donne directement le .nwa, sans zip.
       - uses: actions/upload-artifact@v7

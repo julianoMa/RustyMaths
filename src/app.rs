@@ -801,7 +801,13 @@ impl<'a> App<'a> {
             return None;
         }
         let rounded = match exact {
-            Ok(Verdict::Rounded) => Some(answer),
+            Ok(Verdict::Rounded) => {
+                let work = self.memory.new_workspace();
+                if task == Task::Solve && work.has_hard_roots(expr) {
+                    return Some(Screen::Answer(answer, Some(Verdict::Rounded)));
+                }
+                Some(answer)
+            }
             Ok(verdict) => return Some(Screen::Answer(answer, Some(verdict))),
             Err(error @ Error::Syntax) => return Some(Screen::Error(error.message())),
             // Trop compliqué pour le calcul.

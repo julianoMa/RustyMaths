@@ -2,6 +2,7 @@
 //!
 //! On ne l'affirme que pour des formes où c'est un théorème, avec des coefficients
 //! rationnels exacts. `None` veut dire que la forme n'est pas reconnue.
+use super::formula::{multiply, RatPoly};
 use super::{rat_add, rat_mul, Exprs, Id, Node, Product, MAX_DEGREE};
 
 type Rat = (i64, i64);
@@ -108,6 +109,17 @@ impl Laurent {
     }
 }
 
+/// Le polynôme `poly(x + shift)`.
+fn shifted(poly: &RatPoly, shift: Rat) -> Option<RatPoly> {
+    let mut out = *poly;
+    for start in 0..out.len() {
+        for i in (start..out.len() - 1).rev() {
+            out[i] = rat_add(out[i], rat_mul(out[i + 1], shift)?)?;
+        }
+    }
+    Some(out)
+}
+
 /// `f*exp(g)`, où `slope` est g' non nulle, a-t-elle une primitive usuelle ?
 ///
 /// Théorème de Liouville : seulement si `h' + h*g' = f` pour une fraction rationnelle h.
@@ -180,6 +192,7 @@ impl Exprs {
         self.power_of_x(&product)
             .or_else(|| self.binomial(&product))
             .or_else(|| self.over_ln(&product))
+            .or_else(|| self.times_ln(&product))
             .or_else(|| self.over_wave(&product))
             .or_else(|| self.exponential(&product))
     }
@@ -232,6 +245,51 @@ impl Exprs {
         let f = self.rational_part(product, ln)?;
         let hard = f.terms().any(|(n, _)| n != -1);
         Some(hard)
+    }
+
+    /// `p*ln(u)/(a*x+b)^k`, où p et u sont des polynômes. D'après Liouville, il faut que
+    /// `p/(a*x+b)^k - c*u'/u` soit une dérivée de fraction, donc sans résidu : ou bien le
+    /// premier n'en a pas, ou bien u n'a pas d'autre racine que `-b/a`.
+    fn times_ln(&self, product: &Product) -> Option<bool> {
+        let mut top: RatPoly = [(0, 1); MAX_DEGREE + 1];
+        top[0] = (1, 1);
+        let mut found = (None, None);
+        for &(base, half) in &product.factors[..product.len] {
+            if half % 2 != 0 {
+                return None;
+            }
+            match self.node(base) {
+                Node::Ln(u) if half == 2 => {
+                    if found.0.replace(self.exact_polynomial(u, 0)?).is_some() {
+                        return None;
+                    }
+                }
+                _ if half < 0 => {
+                    if found.1.replace((self.exact_polynomial(base, 0)?, -half / 2)).is_some() {
+                        return None;
+                    }
+                }
+                _ => {
+                    let poly = self.exact_polynomial(base, 0)?;
+                    for _ in 0..half / 2 {
+                        top = multiply(&top, &poly)?;
+                    }
+                }
+            }
+        }
+        let (u, (below, k)) = (found.0?, found.1?);
+        if below[1].0 == 0 || below[2..].iter().any(|c| c.0 != 0) {
+            return None;
+        }
+        let inverse =
+            if below[1].0 > 0 { (below[1].1, below[1].0) } else { (-below[1].1, -below[1].0) };
+        let root = negated(rat_mul(below[0], inverse)?);
+        // Développés en puissances de `x - root`.
+        let (top, u) = (shifted(&top, root)?, shifted(&u, root)?);
+        let residue = top.get(k as usize - 1).is_some_and(|c| c.0 != 0);
+        // u a une autre racine, réelle ou complexe, s'il a plusieurs termes.
+        let other_root = u.iter().filter(|c| c.0 != 0).count() > 1;
+        Some(residue && other_root)
     }
 
     /// Polynôme f en x et 1/x multiplié par `tan(v)`, `1/tan(v)`, `1/cos(v)` ou `1/sin(v)`.

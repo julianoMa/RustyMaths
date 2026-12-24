@@ -41,6 +41,12 @@ fn theoremes() {
         "exp(x^2)+x",
         "ln(x)+sin(x)/x-3",
         "x^2*exp(x^2)+exp(x^2)",
+        "ln(x)/(x+1)",
+        "ln(x+1)/x",
+        "x^2*ln(3x)/(1-2x)",
+        "ln(x^2+1)/x",
+        "ln(x)*(x+2)/(x-1)^2",
+        "ln(x)/(x+1)+x^2",
     ] {
         assert!(impossible(expr), "{expr}");
     }
@@ -56,6 +62,11 @@ fn dans_le_doute() {
         "x*tan(x)^2",
         "1/sin(x)",
         "1/(x*ln(x))",
+        "ln(x)/x",
+        "ln(2x+2)/(x+1)",
+        "ln(x)/(x+1)^2",
+        "ln(x^2+1)/x^2",
+        "(x^2-1)*ln(x)/(x+1)",
         "1/(x*ln(x)^2)",
         "x^2*(x^3+1)^(1/2)",
         "x^2*sqrt(1+x^2)",
@@ -76,12 +87,25 @@ fn dans_le_doute() {
         "1/ln(x)-1/ln(x)^2",
         "x^x*(ln(x)+1)",
         // Pas de théorème dans l'application pour ces formes.
-        "ln(x)/(x+1)",
+        "ln(x)/(x^2+1)",
         "exp(exp(x))",
         "x+*2",
         "x",
     ] {
         assert!(!impossible(expr), "{expr}");
+    }
+}
+
+/// Polynômes dont l'IA n'écrirait pas les racines.
+#[test]
+fn racines_difficiles() {
+    let mut memory = Box::new(Memory::new());
+    let mut hard = |expr: &str| memory.new_workspace().has_hard_roots(expr.as_bytes());
+    for expr in ["x^3-x-1", "x^5-3", "(x-1)^3-2", "x*(x^2-7)"] {
+        assert!(hard(expr), "{expr}");
+    }
+    for expr in ["x^2-5", "x^3-x^3+x-pi", "x^3-pi", "exp(x)-3", "5ln(x)-7", "x^3+"] {
+        assert!(!hard(expr), "{expr}");
     }
 }
 
@@ -103,6 +127,8 @@ fn derivees() {
         "exp(1/x)*sin(x)",
         "ln(x)",
         "ln(3x^2)^3",
+        "ln(x+2)",
+        "ln(x^2+1)/(x-3)",
         "1/ln(x)",
         "tan(x)",
         "tan(x^2)",
