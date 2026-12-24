@@ -453,11 +453,7 @@ impl Row<'_> {
                     let number = &text[at..];
                     let len = number.iter().take_while(|c| matches!(c, b'0'..=b'9' | b'.'));
                     let len = len.count();
-                    // Le curseur peut se placer entre deux chiffres.
-                    for digits in number[..len].chunks(if self.look.edit { 1 } else { len }) {
-                        self.caret(digits);
-                        self.word(core::str::from_utf8(digits).unwrap_or("?"));
-                    }
+                    self.number(&number[..len]);
                     at += len;
                 }
                 _ => {
@@ -485,6 +481,27 @@ impl Row<'_> {
             }
         }
         self.caret(&text[text.len()..]);
+    }
+
+    fn number(&mut self, text: &[u8]) {
+        let digits = |text| core::str::from_utf8(text).unwrap_or("?");
+        if self.look.edit {
+            // Le curseur peut se placer entre deux chiffres, et le point reste celui de la
+            // touche : la virgule sépare les bornes d'un intervalle.
+            for i in 0..text.len() {
+                self.caret(&text[i..]);
+                self.word(digits(&text[i..i + 1]));
+            }
+            return;
+        }
+        for (i, part) in text.split(|&c| c == b'.').enumerate() {
+            if i > 0 {
+                self.word(",");
+            }
+            if !part.is_empty() {
+                self.word(digits(part));
+            }
+        }
     }
 
     fn exponent(&mut self, text: &[u8]) {
@@ -652,6 +669,9 @@ mod tests {
             ("1/-2*x", "1/x/-2"),
             ("1/|x-1|", "1/|x-1|"),
             ("k*pi/2", "k·π/2"),
+            ("-2.64*x,1/2.5", "1/-2,64x ; /2,5"),
+            ("x^1.5", "1,5/x"),
+            ("3.", "3,"),
             ("/2", "/2"),
             ("1/", "1/"),
             ("1E-7", "1E-7"),
@@ -690,6 +710,7 @@ mod tests {
             ("(x+1)/(x-1)", "(x+1)/(x-1)"),
             ("1/2x+1", "1/+1/2x"),
             ("2*x^(1/2)", "(1/2)/2×x"),
+            // La touche tapée est un point.
             ("sqrt(x)*1.5", "√(x)×1.5"),
             ("0,1/2", "1/0,/2"),
             ("1/", "1"),

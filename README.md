@@ -135,6 +135,8 @@ eux quand la calculatrice est réinitialisée. S'il n'y a plus de place, rien n'
 <br>
 
 - `≈` annonce une valeur arrondie.
+- Les nombres s'affichent avec une virgule, comme en cours, mais se tapent avec la touche `.` :
+  la touche `,` sépare les bornes d'un intervalle. `0,5` va donc de 0 à 5.
 - Sur la courbe, la partie grise est hors de l'intervalle étudié. Les nombres sont écrits le
   long des axes, ou au bord de l'écran quand un axe n'est pas visible.
 - `?` annonce une limite que l'application n'a pas trouvée.

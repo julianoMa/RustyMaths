@@ -1,5 +1,5 @@
 //! Écriture mathématique d'une expression saisie en ASCII : exposants surélevés,
-//! `π`, `∞`, `√`, et produits sans `*`.
+//! `π`, `∞`, `√`, produits sans `*` et virgule décimale.
 //!
 //! Le texte n'est pas modifié : on le découpe en morceaux à dessiner.
 
@@ -166,6 +166,7 @@ impl<'a> Iterator for Pieces<'a> {
                 b'*' if reading => "·",
                 b'*' => "×",
                 b',' if reading => " ; ",
+                b'.' if reading => ",",
                 _ => match symbol(&self.text[at..]) {
                     Some(symbol) => symbol,
                     None => core::str::from_utf8(&self.text[at..at + len]).unwrap_or("?"),
@@ -234,6 +235,7 @@ mod tests {
             ("2*(x+1)*exp(x)", "2(x+1)·exp(x)"),
             ("sqrt(2)*pi,-oo", "√(2)·π ; -∞"),
             ("10^2*x", "10{2}·x"),
+            ("1.5,2.25", "1,5 ; 2,25"),
         ] {
             assert_eq!(show(text, Style::Read), expected, "{text}");
         }
