@@ -11,6 +11,8 @@ mod app;
 mod curve_view;
 #[cfg(any(target_os = "none", target_arch = "wasm32"))]
 mod eadk;
+#[cfg(any(target_os = "none", target_arch = "wasm32"))]
+mod loading_view;
 #[cfg(target_arch = "wasm32")]
 mod pc;
 #[cfg(any(target_os = "none", target_arch = "wasm32"))]

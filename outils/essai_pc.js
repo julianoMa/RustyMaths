@@ -38,6 +38,12 @@ const [page_pc, dossier] = process.argv.slice(2);
   // Par numéro de touche (voir src/eadk.rs).
   const clic = (touche) => page.click(`[data-touche="${touche}"]`);
 
+  // L'écran de lancement laisse place à l'accueil sans toucher à rien.
+  await page.waitForTimeout(250);
+  await ecran("lancement");
+  await page.waitForTimeout(1000);
+  await ecran("accueil");
+
   await page.keyboard.type("x^3-3x+1");
   await ecran("saisie");
   await page.screenshot({ path: path.join(dossier, "page.png") });
@@ -179,6 +185,8 @@ const [page_pc, dossier] = process.argv.slice(2);
   telephone.on("pageerror", (e) => erreurs.push(e.message));
   await telephone.goto(pathToFileURL(path.resolve(page_pc)).href);
   await telephone.waitForFunction(() => app);
+  // Après l'écran de lancement, l'image ne bouge plus toute seule.
+  await telephone.waitForTimeout(1500);
   const vide = await telephone.evaluate(() => image.toDataURL());
   await telephone.tap(`[data-touche="${X}"]`);
   if (vide === (await telephone.evaluate(() => image.toDataURL()))) erreurs.push("toucher sans effet");

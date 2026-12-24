@@ -12,7 +12,7 @@ use rustymaths::text::Text;
 use crate::curve_view::{self, View};
 use crate::eadk::{self, Key, Keys};
 use crate::ui::{self, frame, rect, small, small_right, BACKGROUND, MUTED, PANEL, SELECTED, TEXT};
-use crate::{steps_view, table_view};
+use crate::{loading_view, steps_view, table_view};
 
 /// Texte inséré par chaque touche.
 #[rustfmt::skip]
@@ -73,6 +73,8 @@ static TILES: [Tile; 8] = [
 ];
 
 enum Screen {
+    /// Logo et barre au lancement, avec le nombre de tours de boucle déjà passés.
+    Loading(i32),
     /// Saisie de f(x) et grille des questions.
     Home,
     /// Dernières fonctions, et celle qui est choisie.
@@ -165,7 +167,7 @@ impl<'a> App<'a> {
         Self {
             model,
             memory,
-            screen: Screen::Home,
+            screen: Screen::Loading(0),
             help: false,
             drawn: None,
             view: View::EMPTY,
@@ -220,6 +222,15 @@ impl<'a> App<'a> {
         self.held = if pressed.is_empty() && !keys.is_empty() { self.held + 1 } else { 0 };
         if self.held >= REPEAT_DELAY && self.held % 2 == 0 {
             pressed = keys.repeatable();
+        }
+        if let Screen::Loading(step) = self.screen {
+            let done = step >= loading_view::STEPS;
+            // Une touche passe cet écran et agit aussitôt sur l'accueil.
+            let skipped = !pressed.is_empty();
+            self.screen = if done || skipped { Screen::Home } else { Screen::Loading(step + 1) };
+            if !skipped {
+                self.draw();
+            }
         }
         if pressed.contains(Key::Home) {
             // Le système intercepte Home : il interrompt l'application et
@@ -302,7 +313,7 @@ impl<'a> App<'a> {
                     self.handle_complex(pressed, false);
                 }
             }
-            Screen::Computing => {}
+            Screen::Loading(_) | Screen::Computing => {}
             Screen::Answer(answer, verdict) if enter && has_steps => {
                 self.screen = Screen::Steps(0, answer, verdict);
             }
@@ -793,6 +804,10 @@ impl<'a> App<'a> {
         }
         let screen = discriminant(&self.screen);
         let changed = self.drawn.replace(screen) != Some(screen);
+        if let Screen::Loading(step) = self.screen {
+            loading_view::draw(step, changed);
+            return;
+        }
         if let Screen::Curve(column) = self.screen {
             let previous = core::mem::replace(&mut self.shown, (column, self.view));
             if !changed {
@@ -827,6 +842,8 @@ impl<'a> App<'a> {
         let has_steps = self.has_steps();
         let expr = self.expr.as_bytes();
         match &self.screen {
+            // Dessiné plus haut.
+            Screen::Loading(_) => {}
             Screen::Home => self.draw_home(),
             &Screen::History(row) => self.draw_history(row),
             Screen::Detail => self.draw_detail(),

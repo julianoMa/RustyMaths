@@ -94,6 +94,7 @@ fichier et la place prise sur la calculatrice. Pour le refaire avec un `rustymat
 - `src/save.rs` : thème et historique gardés à côté des scripts Python
 - `src/app.rs` : clavier et enchaînement des écrans
 - `src/table_view.rs`, `src/curve_view.rs`, `src/steps_view.rs`, `src/ui.rs` : dessin
+- `src/loading_view.rs` : écran de lancement ; son crabe est recopié de `assets/icon.png`
 - `ia/` : le modèle, dans son propre paquet
 - `outils/emuler.py` : essai de l'application sans calculatrice
 - `src/eadk.rs` : appels système de la calculatrice

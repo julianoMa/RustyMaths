@@ -49,7 +49,7 @@ PUSH_RECT, VBLANK, SCAN, SLEEP = 0x14, 0x15, 0x22, 0x31
 
 # `!` est EXE, `o` OK, `T` la boîte à outils, `H` shift, `=` Retour, `#` Retour pendant un
 # calcul, `p` la puissance, `P` pi, `V` Var ; `e l s c t r` écrivent exp( ln( sin( cos( tan(
-# sqrt(.
+# sqrt(. Une espace laisse passer deux tours de boucle sans appuyer.
 KEYS = dict(zip("i<^v>oTH=#!xVelpsctPr", [21, 0, 1, 2, 3, 4, 16, 12, 5, 5, 52, 14, 15, 18, 19, 23, 24, 25, 26, 27, 28]))
 KEYS |= dict(zip("789()456*/123+-0.,", [30, 31, 32, 33, 34, 36, 37, 38, 39, 40, 42, 43, 44, 45, 46, 48, 49, 22]))
 
@@ -254,7 +254,7 @@ class Calculator:
             key = self.keys.pop(0)
             if key == "#":
                 raise RuntimeError("Le calcul a fini avant d'être arrêté.")
-            pressed = 1 << KEYS[key]
+            pressed = 0 if key == " " else 1 << KEYS[key]
         self.press(pressed)
 
     def press(self, pressed):
@@ -293,12 +293,25 @@ def check_save():
     print("Thème et historique gardés après la fermeture")
 
 
+def check_loading():
+    """L'écran de lancement laisse place à l'accueil, sans toucher à rien."""
+    with open(sys.argv[1], "rb") as file:
+        data = file.read()
+    calculator = Calculator(data, " " * 10 + "=")
+    calculator.run()
+    # « rad » n'est écrit que sur l'accueil.
+    if "rad" not in calculator.all_texts:
+        raise RuntimeError("L'écran de lancement ne se ferme pas tout seul.")
+    print("L'écran de lancement se ferme tout seul")
+
+
 if __name__ == "__main__":
     if "--vitesse" in sys.argv:
         for keys in SPEEDS:
             instructions, pixels = play(keys)
             print(f"{instructions / 1e6:.1f} M instructions, {pixels / 1e6:.2f} M pixels : {keys}")
         sys.exit()
+    check_loading()
     check_save()
     with multiprocessing.Pool() as pool:
         results = pool.map(play, SESSIONS, chunksize=1)
