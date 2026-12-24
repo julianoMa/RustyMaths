@@ -608,7 +608,7 @@ pub fn update(work: &mut Workspace, previous: (usize, View), selected: usize, vi
 
 fn draw_detail(work: &mut Workspace, selected: usize, view: &View) {
     let Some(x) = view.free else {
-        table_view::draw_detail(work.table(), selected);
+        table_view::draw_detail(work.table(), selected, true);
         return;
     };
     const TOP: i32 = AREA.bottom + 1;
@@ -619,17 +619,18 @@ fn draw_detail(work: &mut Workspace, selected: usize, view: &View) {
     rect(0, TOP, WIDTH, ui::BOTTOM - TOP, BACKGROUND);
     rect(4, TOP, WIDTH - 8, 50, PANEL);
     small("Curseur libre", 10, TOP + 2, ui::ACCENT, PANEL);
+    let pixel = height / (AREA.bottom - AREA.top) as f64;
+    // Un zéro à l'arrondi près.
+    let value =
+        |y: f64| label::reading(if libm::fabs(y) < 1e-12 * height { 0.0 } else { y }, pixel);
     let end = small("x = ", 10, TOP + 18, TEXT, PANEL);
-    small(label::rounded(x).as_str(), end, TOP + 18, TEXT, PANEL);
+    ui::math(label::rounded(x).as_bytes(), end, TOP + 18, false, TEXT, PANEL);
     if let Some(y) = view.tangent.and_then(|line| line.y(x)) {
-        let y = if libm::fabs(y) < 1e-12 * height { 0.0 } else { y };
         let end = small("T(x) ≈ ", 165, TOP + 34, ui::TANGENT, PANEL);
-        small(label::rounded(y).as_str(), end, TOP + 34, ui::TANGENT, PANEL);
+        ui::math(value(y).as_bytes(), end, TOP + 34, false, ui::TANGENT, PANEL);
     }
     match y {
         Some(y) => {
-            // Un zéro à l'arrondi près.
-            let y = if libm::fabs(y) < 1e-12 * height { 0.0 } else { y };
             let end = small(
                 table_view::named(work.table(), "f(x) ≈ ").as_str(),
                 10,
@@ -637,7 +638,7 @@ fn draw_detail(work: &mut Workspace, selected: usize, view: &View) {
                 TEXT,
                 PANEL,
             );
-            small(label::rounded(y).as_str(), end, TOP + 34, TEXT, PANEL);
+            ui::math(value(y).as_bytes(), end, TOP + 34, false, TEXT, PANEL);
         }
         None => {
             small(

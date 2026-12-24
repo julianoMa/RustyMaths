@@ -69,8 +69,8 @@ fn short(value: &Value) -> Label {
     out
 }
 
-/// Valeur complète : forme exacte et arrondi.
-fn push_long(value: &Value, out: &mut Text<64>) {
+/// Forme exacte et arrondi, avec moins de décimales si `brief`.
+fn push_long(value: &Value, brief: bool, out: &mut Text<64>) {
     let Value::Number(label) = value else {
         out.push(short(value).as_bytes());
         return;
@@ -84,7 +84,7 @@ fn push_long(value: &Value, out: &mut Text<64>) {
         }
         out.push(b" ~ ");
     }
-    out.push(label.long.as_bytes());
+    out.push(if brief { label.brief() } else { label.long.as_bytes() });
 }
 
 /// Une colonne et la place qu'elle prend de part et d'autre de son axe.
@@ -330,7 +330,7 @@ pub fn draw(work: &mut Workspace, expr: &[u8], interval: &[u8], selected: usize)
     if !variation {
         draw_sketch(work, &layout, selected);
     }
-    draw_detail(work.table(), selected);
+    draw_detail(work.table(), selected, false);
 }
 
 /// Expression, et intervalle d'étude s'il est borné.
@@ -502,8 +502,8 @@ fn describe(table: &Table, i: usize) -> &'static str {
     }
 }
 
-/// Nature et valeurs complètes de la colonne choisie.
-pub fn draw_detail(table: &Table, selected: usize) {
+/// Nature et valeurs de la colonne choisie, complètes ou avec moins de décimales.
+pub fn draw_detail(table: &Table, selected: usize, brief: bool) {
     let column = &table.columns()[selected];
     rect(0, DETAIL_TOP, WIDTH, ui::BOTTOM - DETAIL_TOP, BACKGROUND);
     rect(4, DETAIL_TOP, WIDTH - 8, 50, PANEL);
@@ -520,7 +520,7 @@ pub fn draw_detail(table: &Table, selected: usize) {
             y += 16;
         }
         let mut out = Text::<64>::new();
-        push_long(value, &mut out);
+        push_long(value, brief, &mut out);
         // « x = 2 », « x = π ≈ 3.141593 » ou « x ≈ 1.336553 ».
         let mut parts = out.as_bytes().split(|&c| c == b'~');
         let exact = parts.next().unwrap_or(b"");
