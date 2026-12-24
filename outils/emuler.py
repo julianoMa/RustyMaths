@@ -130,8 +130,8 @@ SESSIONS = [
 ]
 
 # Une primitive par l'IA, une autre et deux équations sans elle, une intégrale, un tableau et
-# sa courbe, la même avec 8 flèches, puis avec deux zooms.
-SPEEDS = ["lx)/(xp2+1)!>!====", "xp2*sx)!>!====", "tx)-1!v!====", "xp3-x-1!v!====", "xtx)!>!!0,1!====", "sx)+x!vv>!!=====", "sx)+x!vv>!!>>>><<<<=====", "sx)+x!vv>!!++======"]
+# sa courbe, la même avec 8 flèches, puis avec deux zooms. Enfin, la saisie seule.
+SPEEDS = ["lx)/(xp2+1)!>!====", "xp2*sx)!>!====", "tx)-1!v!====", "xp3-x-1!v!====", "xtx)!>!!0,1!====", "sx)+x!vv>!!=====", "sx)+x!vv>!!>>>><<<<=====", "sx)+x!vv>!!++======", "xp3-3x+1=="]
 
 
 class Calculator:
@@ -307,7 +307,7 @@ def check_loading():
     """L'écran de lancement laisse place à l'accueil, sans toucher à rien."""
     with open(sys.argv[1], "rb") as file:
         data = file.read()
-    calculator = Calculator(data, " " * 20 + "=")
+    calculator = Calculator(data, " " * 50 + "=")
     calculator.run()
     # « rad » n'est écrit que sur l'accueil.
     if "rad" not in calculator.all_texts:

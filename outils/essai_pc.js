@@ -41,7 +41,7 @@ const [page_pc, dossier] = process.argv.slice(2);
   // L'écran de lancement laisse place à l'accueil sans toucher à rien.
   await page.waitForTimeout(300);
   await ecran("lancement");
-  await page.waitForTimeout(2000);
+  await page.waitForTimeout(3000);
   await ecran("accueil");
 
   await page.keyboard.type("x^3-3x+1");
@@ -186,7 +186,7 @@ const [page_pc, dossier] = process.argv.slice(2);
   await telephone.goto(pathToFileURL(path.resolve(page_pc)).href);
   await telephone.waitForFunction(() => app);
   // Après l'écran de lancement, l'image ne bouge plus toute seule.
-  await telephone.waitForTimeout(2500);
+  await telephone.waitForTimeout(3500);
   const vide = await telephone.evaluate(() => image.toDataURL());
   await telephone.tap(`[data-touche="${X}"]`);
   if (vide === (await telephone.evaluate(() => image.toDataURL()))) erreurs.push("toucher sans effet");

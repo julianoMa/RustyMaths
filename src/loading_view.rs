@@ -5,10 +5,12 @@ use crate::ui::{
     self, frame, rect, Color, ACCENT, BACKGROUND, HEIGHT, LINE, MUTED, PANEL, TEXT, WIDTH,
 };
 
-/// Durée de l'écran, en tours de boucle de 50 ms : le temps de lire l'astuce.
-pub const STEPS: i32 = 30;
+/// Durée de l'écran, en tours de boucle : le temps de lire l'astuce.
+pub const STEPS: i32 = 90;
+/// La barre avance tous les trois tours, car chaque dessin attend l'écran.
+pub const DRAW_PERIOD: i32 = 3;
 /// La barre met ce temps pour ses deux premiers tiers, puis finit d'un coup.
-const SLOW_STEPS: i32 = 26;
+const SLOW_STEPS: i32 = 78;
 
 /// Une par lancement. Au plus 44 caractères, sans accent circonflexe (voir `ui::text`).
 static TIPS: [&str; 12] = [

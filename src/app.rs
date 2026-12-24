@@ -137,8 +137,14 @@ static HELP: [(&str, &str); 12] = [
     ("Haut, Bas", "Courbe : déplacer la vue"),
 ];
 
-/// Répétition des flèches et de l'effacement, en tours de boucle de 50 ms.
-const REPEAT_DELAY: u32 = 8;
+/// Attente entre deux lectures du clavier : assez courte pour ne pas rater un appui bref.
+/// La page de la version PC attend autant.
+#[cfg(target_os = "none")]
+const LOOP_MS: u32 = 20;
+/// Répétition des flèches et de l'effacement, en tours de boucle : après 0,4 seconde, puis
+/// tous les dixièmes de seconde.
+const REPEAT_DELAY: u32 = 20;
+const REPEAT_PERIOD: u32 = 5;
 /// Temps laissé au système pour fermer l'application.
 const HOME_TIMEOUT_MS: u32 = 3000;
 
@@ -153,6 +159,8 @@ pub struct App<'a> {
     help: bool,
     /// Écran déjà dessiné, pour n'effacer que quand il change.
     drawn: Option<Discriminant<Screen>>,
+    /// Ce qu'il y avait autour du champ de saisie : voir `around_field`.
+    around: Option<u32>,
     /// Partie visible de la courbe.
     view: View,
     /// Colonne et cadrage de la courbe déjà dessinée.
@@ -189,6 +197,7 @@ impl<'a> App<'a> {
             tip: 0,
             help: false,
             drawn: None,
+            around: None,
             view: View::EMPTY,
             shown: (0, View::EMPTY),
             held: 0,
@@ -213,7 +222,7 @@ impl<'a> App<'a> {
     pub fn run(&mut self) {
         self.start();
         while self.step() {
-            eadk::sleep_ms(50);
+            eadk::sleep_ms(LOOP_MS);
         }
     }
 
@@ -243,7 +252,7 @@ impl<'a> App<'a> {
         let keys = Keys::scan();
         let mut pressed = keys.newly_pressed(self.previous);
         self.held = if pressed.is_empty() && !keys.is_empty() { self.held + 1 } else { 0 };
-        if self.held >= REPEAT_DELAY && self.held % 2 == 0 {
+        if self.held >= REPEAT_DELAY && self.held % REPEAT_PERIOD == 0 {
             pressed = keys.repeatable();
         }
         if let Screen::Loading(step) = self.screen {
@@ -251,7 +260,7 @@ impl<'a> App<'a> {
             // Une touche passe cet écran et agit aussitôt sur l'accueil.
             let skipped = !pressed.is_empty();
             self.screen = if done || skipped { Screen::Home } else { Screen::Loading(step + 1) };
-            if !skipped {
+            if done || (!skipped && (step + 1) % loading_view::DRAW_PERIOD == 0) {
                 self.draw();
             }
         }
@@ -602,7 +611,9 @@ impl<'a> App<'a> {
         } else if let Some(next) = moved {
             if view.free.is_some() {
                 // De plus en plus vite quand la touche reste enfoncée.
-                let step = (1 + self.held.saturating_sub(REPEAT_DELAY - 2) / 2).min(12) as i32;
+                let periods =
+                    self.held.saturating_sub(REPEAT_DELAY - REPEAT_PERIOD) / REPEAT_PERIOD;
+                let step = (1 + periods).min(12) as i32;
                 view.slide(work, if pressed.contains(Key::Left) { -step } else { step });
             } else {
                 view.show_column(work, next);
@@ -887,6 +898,12 @@ impl<'a> App<'a> {
                 return;
             }
         }
+        let around = self.around_field();
+        let steady = core::mem::replace(&mut self.around, around) == around;
+        if !changed && steady && around.is_some() {
+            self.draw_field();
+            return;
+        }
         // Le tableau et la courbe couvrent eux-mêmes tout l'écran.
         let scrolled =
             matches!(self.screen, Screen::Steps(..) | Screen::Report(_) | Screen::Forms(_));
@@ -982,6 +999,33 @@ impl<'a> App<'a> {
         }
     }
 
+    /// Pendant la saisie, ce dont dépend tout l'écran sauf le champ : tant que ce nombre
+    /// reste le même, seul le champ est à redessiner.
+    fn around_field(&self) -> Option<u32> {
+        match self.screen {
+            Screen::Home if !self.choosing => Some(self.expr.is_empty() as u32),
+            Screen::Detail => Some(self.relation as u32),
+            Screen::Bounds => Some(0),
+            Screen::Complex("") => Some(self.complex.is_empty() as u32),
+            _ => None,
+        }
+    }
+
+    /// Le champ où l'on écrit, seul.
+    fn draw_field(&self) {
+        match self.screen {
+            Screen::Home => ui::field(&self.expr, 41, !self.choosing),
+            Screen::Complex(_) => ui::field(&self.complex, 41, true),
+            Screen::Bounds => ui::field(&self.bounds, 76, true),
+            Screen::Detail => match self.question() {
+                Question::Inequality => ui::field(&self.right, 116, true),
+                Question::Study(_) => ui::field(&self.interval, 76, true),
+                _ => ui::field(&self.point, 76, true),
+            },
+            _ => return,
+        };
+    }
+
     fn draw_curve_help(&self) {
         let left = if self.view.free.is_some() { "OK : points" } else { "OK : libre" };
         let right = match self.view.tangent {
@@ -999,7 +1043,7 @@ impl<'a> App<'a> {
             small_right("historique", ui::WIDTH - 10, 25, color, BACKGROUND);
             ui::arrow(ui::WIDTH - 88, 36, ui::WIDTH - 88, 27, 5, color);
         }
-        ui::field(&self.expr, 41, !self.choosing);
+        self.draw_field();
         small("Que veux-tu savoir ?", 10, 84, MUTED, BACKGROUND);
         small_right("i : complexes", ui::WIDTH - 10, 84, MUTED, BACKGROUND);
         for (i, tile) in TILES.iter().enumerate() {
@@ -1056,12 +1100,12 @@ impl<'a> App<'a> {
         }
         if matches!(self.question(), Question::Study(_)) {
             small("Bornes de l'intervalle, a,b", 10, 58, MUTED, BACKGROUND);
-            ui::field(&self.interval, 76, true);
+            self.draw_field();
             small("Exemples : 0,5 ou -π,π ou 1,∞", 10, 138, MUTED, BACKGROUND);
             small("Laisse vide pour étudier partout.", 10, 156, MUTED, BACKGROUND);
         } else {
             small(self.point_label(), 10, 58, MUTED, BACKGROUND);
-            ui::field(&self.point, 76, true);
+            self.draw_field();
         }
         if self.question() != Question::Tangent {
             small("La touche Var écrit ∞.", 10, 120, MUTED, BACKGROUND);
@@ -1072,7 +1116,7 @@ impl<'a> App<'a> {
     /// Sous le champ, un mode d'emploi ou ce qui empêche le calcul.
     fn draw_complex(&self, message: &str) {
         small("z =", 10, 25, MUTED, BACKGROUND);
-        ui::field(&self.complex, 41, true);
+        self.draw_field();
         if message.is_empty() {
             rect(8, 92, ui::WIDTH - 16, 30, BACKGROUND);
             small("Exemples : (1+2i)(3-i)", 10, 92, MUTED, BACKGROUND);
@@ -1146,7 +1190,7 @@ impl<'a> App<'a> {
         }
         small("Haut ou Bas", 198, 66, MUTED, BACKGROUND);
         small("Second membre, avec ou sans x", 10, 98, MUTED, BACKGROUND);
-        ui::field(&self.right, 116, true);
+        self.draw_field();
         small("Laisse vide pour comparer à 0.", 10, 160, MUTED, BACKGROUND);
         ui::help("EXE : résoudre", "", "Retour : annuler");
     }
@@ -1210,7 +1254,7 @@ impl<'a> App<'a> {
     fn draw_bounds(&self) {
         ui::formula("f(x)=", self.expr.as_bytes(), ui::TOP + 1, 55, ui::WIDTH - 8);
         small("Bornes de l'intégrale, a,b", 10, 58, MUTED, BACKGROUND);
-        ui::field(&self.bounds, 76, true);
+        self.draw_field();
         small("Exemples : 0,1 ou -1,π/4", 10, 120, MUTED, BACKGROUND);
         small("f doit être définie entre a et b.", 10, 138, MUTED, BACKGROUND);
         ui::help("EXE : calculer", "", "Retour : annuler");
