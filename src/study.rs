@@ -13,7 +13,9 @@ use crate::num::{abs, Num};
 
 mod check;
 mod exact;
+mod steps;
 pub use check::Verdict;
+pub use steps::{Look, Steps};
 
 /// Nombre maximal de colonnes d'un tableau.
 pub const MAX_COLUMNS: usize = 20;
@@ -146,6 +148,8 @@ pub struct Workspace {
     pub traces: [Trace; 2],
     /// Pour trier les ordonnées, trop nombreuses pour la pile.
     pub sorted: Curve,
+    /// Les étapes de la dernière réponse.
+    pub steps: Steps,
 }
 
 /// Abscisse et incertitude.
@@ -234,6 +238,7 @@ impl Workspace {
                 addr_of_mut!((*trace).first).write(None);
             }
             addr_of_mut!((*p).sorted).write_bytes(0, 1);
+            Steps::init(addr_of_mut!((*p).steps));
             &mut *p
         }
     }
@@ -719,13 +724,24 @@ impl Workspace {
     }
 
     fn node_limit(&mut self, id: Id, p: Point, side: Side) -> Limit {
+        match self.known_limit(id, p) {
+            Some(Limit::Number(y)) if !y.is_known() => Limit::Unknown,
+            Some(limit) => limit,
+            // Forme indéterminée, ou division par zéro.
+            None => self.numeric_limit(id, p, side),
+        }
+    }
+
+    /// Limite d'après celles des enfants, déjà calculées ; `None` si elles ne
+    /// suffisent pas.
+    fn known_limit(&mut self, id: Id, p: Point) -> Option<Limit> {
         use Limit::{Infinite, Number, Unknown};
         let l = |id: Id| self.limits[id as usize];
         let node = self.exprs.node(id);
         if node.children().into_iter().flatten().any(|c| matches!(l(c), Unknown)) {
-            return Unknown;
+            return Some(Unknown);
         }
-        let known = match node {
+        match node {
             Node::Rat(p, q) => Some(Number(Num::ratio(p, q))),
             Node::Pi => Some(Number(Num::new(core::f64::consts::PI, 1.3e-16))),
             Node::Constant => Some(Unknown),
@@ -808,12 +824,6 @@ impl Workspace {
                 Infinite(a) => Some(Number(Num::new(a as f64, 0.0))),
                 _ => None,
             },
-        };
-        match known {
-            Some(Number(y)) if !y.is_known() => Unknown,
-            Some(limit) => limit,
-            // Forme indéterminée, ou division par zéro.
-            None => self.numeric_limit(id, p, side),
         }
     }
 

@@ -6,7 +6,11 @@
 use crate::layout::{self, Look};
 
 /// Texte ASCII et symbole affiché.
-static SYMBOLS: [(&[u8], &str); 13] = [
+static SYMBOLS: [(&[u8], &str); 16] = [
+    // Dans les étapes de calcul seulement.
+    (b"int(", "∫("),
+    (b"delta", "Δ"),
+    (b"->", "→"),
     (b"arctan(", "arctan("),
     (b"arcsin(", "arcsin("),
     (b"sqrt(", "√("),

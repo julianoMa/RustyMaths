@@ -11,8 +11,8 @@ use rustymaths::text::Text;
 
 use crate::curve_view::{self, View};
 use crate::eadk::{self, Key, Keys};
-use crate::table_view;
 use crate::ui::{self, frame, rect, small, small_right, BACKGROUND, MUTED, PANEL, SELECTED, TEXT};
+use crate::{steps_view, table_view};
 
 /// Texte inséré par chaque touche.
 #[rustfmt::skip]
@@ -63,6 +63,8 @@ enum Screen {
     Computing,
     /// Sans verdict quand l'IA n'a pas pu répondre.
     Answer(Text<168>, Option<Verdict>),
+    /// Étapes de la réponse, à partir de la ligne donnée. Elles sont dans `memory`.
+    Steps(usize, Text<168>, Option<Verdict>),
     Error(&'static str),
     /// L'étude est dans `memory` ; on retient la colonne choisie.
     Table(usize),
@@ -170,6 +172,7 @@ impl<'a> App<'a> {
             return;
         }
         let enter = pressed.contains(Key::Exe) || pressed.contains(Key::Ok);
+        let has_steps = self.has_steps();
         match self.screen {
             Screen::Home => self.handle_home(pressed, enter),
             Screen::History(row) => self.handle_history(row, pressed, enter),
@@ -188,6 +191,21 @@ impl<'a> App<'a> {
                 }
             }
             Screen::Computing => {}
+            Screen::Answer(answer, verdict) if enter && has_steps => {
+                self.screen = Screen::Steps(0, answer, verdict);
+            }
+            Screen::Steps(top, answer, verdict) => {
+                let more = self.memory.workspace().is_some_and(|w| steps_view::overflows(w, top));
+                if enter || pressed.contains(Key::Back) {
+                    self.screen = Screen::Answer(answer, verdict);
+                } else if pressed.contains(Key::Up) {
+                    self.screen = Screen::Steps(top.saturating_sub(1), answer, verdict);
+                } else if pressed.contains(Key::Down) {
+                    self.screen = Screen::Steps(top + more as usize, answer, verdict);
+                } else {
+                    self.leave(pressed);
+                }
+            }
             Screen::Answer(..) | Screen::Error(_) => {
                 if enter || pressed.contains(Key::Back) {
                     self.screen = Screen::Home;
@@ -332,7 +350,11 @@ impl<'a> App<'a> {
         self.draw();
 
         self.screen = match self.question() {
-            Question::Ask(task) => self.answer(task),
+            Question::Ask(task) => {
+                let screen = self.answer(task);
+                self.explain(task, &screen);
+                screen
+            }
             Question::Study(kind) => {
                 let work = self.memory.new_workspace();
                 match work.study(kind, self.expr.as_bytes(), self.interval.as_bytes()) {
@@ -344,6 +366,19 @@ impl<'a> App<'a> {
                 }
             }
         };
+    }
+
+    /// Prépare les étapes d'une réponse sûre, s'il y a une méthode à montrer.
+    fn explain(&mut self, task: Task, screen: &Screen) {
+        let work = self.memory.new_workspace();
+        let Screen::Answer(answer, Some(verdict)) = screen else { return };
+        if matches!(verdict, Verdict::Exact | Verdict::Rounded | Verdict::Right) {
+            work.explain(task, self.expr.as_bytes(), self.point.as_bytes(), answer.as_bytes());
+        }
+    }
+
+    fn has_steps(&mut self) -> bool {
+        self.memory.workspace().is_some_and(|work| !work.steps.is_empty())
     }
 
     /// Réponse calculée sans l'IA si possible. Sinon, réponse de l'IA suivie de sa
@@ -395,7 +430,8 @@ impl<'a> App<'a> {
             }
         }
         // Le tableau et la courbe couvrent eux-mêmes tout l'écran.
-        if changed && !matches!(self.screen, Screen::Table(_) | Screen::Curve(_)) {
+        let scrolled = matches!(self.screen, Screen::Steps(..));
+        if scrolled || changed && !matches!(self.screen, Screen::Table(_) | Screen::Curve(_)) {
             ui::clear();
         }
         let name = TILES[self.tile].name;
@@ -403,9 +439,11 @@ impl<'a> App<'a> {
             Screen::Home => "rad",
             Screen::History(_) => "Historique",
             Screen::Curve(_) => "Courbe",
+            Screen::Steps(..) => "Étapes",
             _ => name,
         });
 
+        let has_steps = self.has_steps();
         let expr = self.expr.as_bytes();
         match &self.screen {
             Screen::Home => self.draw_home(),
@@ -422,13 +460,18 @@ impl<'a> App<'a> {
                 if let Some(verdict) = verdict {
                     draw_verdict(*verdict);
                 }
-                self.draw_result_help();
+                self.draw_result_help(has_steps);
+            }
+            &Screen::Steps(top, ..) => {
+                if let Some(work) = self.memory.workspace() {
+                    steps_view::draw(work, top);
+                }
             }
             Screen::Error(message) => {
                 ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
                 rect(8, 56, ui::WIDTH - 16, 40, SELECTED);
                 small(message, 16, 69, TEXT, SELECTED);
-                self.draw_result_help();
+                self.draw_result_help(false);
             }
             &Screen::Table(column) => {
                 if let Some(work) = self.memory.workspace() {
@@ -540,13 +583,16 @@ impl<'a> App<'a> {
         }
     }
 
-    fn draw_result_help(&self) {
+    fn draw_result_help(&self, has_steps: bool) {
         let detail = match self.question() {
             Question::Ask(Task::Limit) => "Var : point",
             Question::Study(_) => "Var : bornes",
             _ => "",
         };
-        ui::help(detail, "", "Retour : fermer");
+        let steps = if has_steps { "EXE : étapes" } else { "" };
+        // Sans autre touche à gauche, la plus utile prend sa place.
+        let (left, middle) = if detail.is_empty() { (steps, "") } else { (detail, steps) };
+        ui::help(left, middle, "Retour : fermer");
     }
 }
 

@@ -3,15 +3,15 @@ use super::{gcd, rat_add, rat_mul, reduce, Exprs, Id, Node, Product, MAX_DEGREE}
 use crate::label::push_int;
 use crate::text::Text;
 
-type Rat = (i64, i64);
+pub(crate) type Rat = (i64, i64);
 /// Coefficients exacts, du terme constant au plus haut degré.
-pub(super) type RatPoly = [Rat; MAX_DEGREE + 1];
+pub(crate) type RatPoly = [Rat; MAX_DEGREE + 1];
 
 const ZERO: RatPoly = [(0, 1); MAX_DEGREE + 1];
 /// Chaque niveau occupe environ 1 Ko de pile.
 const POLY_DEPTH: usize = 8;
 const WRITE_DEPTH: usize = 12;
-pub(super) const MAX_TERMS: usize = 24;
+pub(crate) const MAX_TERMS: usize = 24;
 
 /// Somme en cours d'écriture : un polynôme et d'autres termes.
 pub(super) struct Sum {
@@ -74,7 +74,7 @@ impl Exprs {
     }
 
     /// Termes d'une somme, du dernier au premier.
-    pub(super) fn terms(&self, root: Id) -> Option<([Id; MAX_TERMS], usize)> {
+    pub(crate) fn terms(&self, root: Id) -> Option<([Id; MAX_TERMS], usize)> {
         let (mut done, mut len) = ([0; MAX_TERMS], 0);
         let (mut todo, mut waiting) = ([root; MAX_TERMS], 1);
         while waiting > 0 {
@@ -142,7 +142,7 @@ impl Exprs {
     }
 
     /// Le terme, où le coefficient commun de chaque somme est en facteur.
-    pub(super) fn extracted(&mut self, term: Id) -> Option<Id> {
+    pub(crate) fn extracted(&mut self, term: Id) -> Option<Id> {
         let mut product = self.product(term)?;
         self.extract_contents(&mut product)?;
         Some(self.build(&product))
@@ -193,7 +193,7 @@ impl Exprs {
     }
 
     /// Développe et ordonne chaque somme qui est un polynôme.
-    pub(super) fn tidy(&mut self, root: Id) -> Id {
+    pub(crate) fn tidy(&mut self, root: Id) -> Id {
         let set = self.reachable(root);
         for id in (0..=root).filter(|&id| set.contains(id)) {
             let image = |child: Id| self.images[child as usize];
@@ -218,7 +218,7 @@ impl Exprs {
         self.images[root as usize]
     }
 
-    pub(super) fn exact_polynomial(&self, id: Id, depth: usize) -> Option<RatPoly> {
+    pub(crate) fn exact_polynomial(&self, id: Id, depth: usize) -> Option<RatPoly> {
         if depth > POLY_DEPTH {
             return None;
         }
@@ -252,7 +252,7 @@ impl Exprs {
         Some(out)
     }
 
-    pub(super) fn polynomial_node(&mut self, poly: &RatPoly) -> Id {
+    pub(crate) fn polynomial_node(&mut self, poly: &RatPoly) -> Id {
         let mut sum = None;
         let count = poly.iter().filter(|c| c.0 != 0).count();
         let top = poly.iter().rposition(|c| c.0 != 0).unwrap_or(0);
@@ -280,7 +280,12 @@ impl Exprs {
 
     // --- Texte ---
 
-    fn write<const N: usize>(&self, id: Id, out: &mut Text<N>, depth: usize) -> Option<()> {
+    pub(crate) fn write<const N: usize>(
+        &self,
+        id: Id,
+        out: &mut Text<N>,
+        depth: usize,
+    ) -> Option<()> {
         if depth > WRITE_DEPTH {
             return None;
         }

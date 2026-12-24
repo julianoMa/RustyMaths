@@ -102,6 +102,8 @@ pub fn text(text: &str, x: i32, y: i32, large: bool, fg: Color, bg: Color) -> i3
         // La police n'a pas de lettres accentuées, mais des accents à combiner.
         let (base, accent) = match c {
             'à' => ('a', '\u{300}'),
+            'À' => ('A', '\u{300}'),
+            'ù' => ('u', '\u{300}'),
             'è' => ('e', '\u{300}'),
             'é' => ('e', '\u{301}'),
             'É' => ('E', '\u{301}'),

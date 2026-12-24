@@ -67,7 +67,9 @@ RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est p
 
 1. Tape ta fonction, par exemple `x^3-3x+1`, puis appuie sur `EXE`.
 2. Choisis une question avec les flèches, puis appuie sur `EXE`.
-3. Appuie sur `Retour` pour revenir en arrière, et pour quitter quand le champ est vide.
+3. Sous une dérivée, une primitive, une équation ou une limite, appuie encore sur `EXE`
+   pour voir les **étapes du calcul**, quand il y a une méthode claire à montrer.
+4. Appuie sur `Retour` pour revenir en arrière, et pour quitter quand le champ est vide.
 
 Sur le champ `f(x)`, la flèche `↑` ouvre l'**historique** des sept dernières fonctions.
 Partout, la touche boîte à outils passe du thème clair au **thème sombre**. L'historique et

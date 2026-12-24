@@ -25,7 +25,7 @@ pub enum Verdict {
 
 /// Abscisses quelconques, pour comparer deux fonctions.
 #[rustfmt::skip]
-const SAMPLES: [f64; 24] = [
+pub(super) const SAMPLES: [f64; 24] = [
     -23.6, -12.4, -7.3, -4.1, -2.6, -1.7, -0.83, -0.37, 0.21, 0.58, 0.91, 1.3,
     2.2, 3.7, 5.9, 8.4, 11.7, 27.2, -0.11, -0.013, 0.013, 0.11, 64.3, 153.7,
 ];
@@ -38,7 +38,7 @@ const WINDOWS: [f64; 3] = [20.0, 7.0, 2.0];
 /// Au-delà, les solutions `k*pi/n` sortent de l'intervalle.
 const MAX_K: i32 = 60;
 
-fn trim(mut text: &[u8]) -> &[u8] {
+pub(super) fn trim(mut text: &[u8]) -> &[u8] {
     while let [b' ', rest @ ..] | [rest @ .., b' '] = text {
         text = rest;
     }
@@ -132,6 +132,11 @@ impl Workspace {
             Task::Derive => (answer, self.exprs.derive(f)),
             _ => (self.exprs.derive(answer), f),
         };
+        self.compare(f, found, expected)
+    }
+
+    /// `found` et `expected` sont-elles égales là où `f` est définie ?
+    pub(super) fn compare(&mut self, f: Id, found: Id, expected: Id) -> Verdict {
         if self.exprs.is_full() {
             return Verdict::Unsure;
         }
@@ -266,7 +271,7 @@ impl Workspace {
     }
 
     /// Une solution écrite par l'IA : un nombre, ou une expression en `k`.
-    fn solution(&mut self, text: &[u8]) -> Result<Id, Error> {
+    pub(super) fn solution(&mut self, text: &[u8]) -> Result<Id, Error> {
         let has_x = (0..text.len()).any(|i| {
             text[i] == b'x' && !(i > 0 && text[i - 1] == b'e' && text[i..].starts_with(b"xp"))
         });
@@ -293,7 +298,12 @@ impl Workspace {
         self.check_size()
     }
 
-    fn is_listed(&mut self, answer: &[u8], general: bool, p: Point) -> Result<bool, Error> {
+    pub(super) fn is_listed(
+        &mut self,
+        answer: &[u8],
+        general: bool,
+        p: Point,
+    ) -> Result<bool, Error> {
         if answer == NONE {
             return Ok(false);
         }
@@ -405,7 +415,7 @@ impl Workspace {
     }
 
     /// Abscisse à la distance 1/t du point, ou à t de zéro si p est infini.
-    fn approach(p: Point, side: Side, t: f64) -> f64 {
+    pub(super) fn approach(p: Point, side: Side, t: f64) -> f64 {
         match p.x {
             f64::INFINITY => t,
             f64::NEG_INFINITY => -t,
@@ -413,7 +423,7 @@ impl Workspace {
         }
     }
 
-    fn is_defined_near(&mut self, f: Id, p: Point, side: Side) -> bool {
+    pub(super) fn is_defined_near(&mut self, f: Id, p: Point, side: Side) -> bool {
         [1e4, 1e5, 1e6].iter().all(|&t| {
             let x = Num::new(Self::approach(p, side, t), 0.0);
             self.exprs.eval(f, x).is_defined()
@@ -461,7 +471,7 @@ impl Workspace {
 }
 
 /// Deux limites sont-elles égales ? `None` dans le doute.
-fn agree(a: Limit, b: Limit) -> Option<bool> {
+pub(super) fn agree(a: Limit, b: Limit) -> Option<bool> {
     match (a, b) {
         (Limit::Infinite(a), Limit::Infinite(b)) => Some(a == b),
         (Limit::Number(a), Limit::Number(b)) => {

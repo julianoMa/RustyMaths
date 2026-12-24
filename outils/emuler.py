@@ -66,6 +66,12 @@ SESSIONS = [
     "tx)-1!v!====",
     "xp3-x-1!v!====",
     "xtx)!>!====",
+    # Étapes de calcul, jusqu'en bas.
+    "xp2*exp3x)!!!vvvvvvvv^=====",
+    "xp3-6xp2+11x-6!v!!vvvvvvvvvvvvvv=====",
+    "xp2*sx)!>!!vvvvvvvvvv=====",
+    "(xp2-4)/(x-2)!v>!2!!vvv=====",
+    "((x+1)*exp2x)*sx))/(1+xp2)!!!vvvvvvvvvvvvvvvv=====",
     # Tableaux et courbes.
     "xp2-5x+6!vv!>>!>!V0,5!====",
     "xp3-3x+1!vv>!>>!<!====",

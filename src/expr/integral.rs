@@ -91,7 +91,7 @@ impl Exprs {
         Some(sum)
     }
 
-    fn integrate(&mut self, term: Id, depth: usize) -> Option<Id> {
+    pub(crate) fn integrate(&mut self, term: Id, depth: usize) -> Option<Id> {
         let x = self.insert(Node::X);
         if !self.depends_on_x(term) {
             return Some(self.mul(term, x));
@@ -527,7 +527,7 @@ impl Exprs {
     // --- Briques ---
 
     /// `base^(half/2)`
-    fn half_powers(&mut self, base: Id, half: i32) -> Id {
+    pub(crate) fn half_powers(&mut self, base: Id, half: i32) -> Id {
         let mut product = Product { coef: (1, 1), factors: [(0, 0); MAX_FACTORS], len: 0 };
         if half != 0 {
             product.factors[0] = (base, half);

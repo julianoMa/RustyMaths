@@ -15,7 +15,7 @@ fn push<const N: usize>(out: &mut Text<N>, text: &[u8]) -> Result<(), Error> {
 }
 
 /// Écrit un nombre ; renvoie faux s'il est arrondi.
-fn push_value<const N: usize>(y: Num, out: &mut Text<N>) -> Result<bool, Error> {
+pub(super) fn push_value<const N: usize>(y: Num, out: &mut Text<N>) -> Result<bool, Error> {
     let label = Label::new(y);
     if !label.exact.is_empty() {
         push(out, label.exact.as_bytes())?;

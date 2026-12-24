@@ -7,7 +7,7 @@ use core::ptr::addr_of_mut;
 
 use crate::num::Num;
 
-mod formula;
+pub(crate) mod formula;
 mod integral;
 
 pub const MAX_NODES: usize = 700;
@@ -70,7 +70,11 @@ impl NodeSet {
         self.0[id as usize / 32] >> (id % 32) & 1 != 0
     }
 
-    fn insert(&mut self, id: Id) {
+    pub(crate) const fn new() -> Self {
+        Self([0; MAX_NODES.div_ceil(32)])
+    }
+
+    pub(crate) fn insert(&mut self, id: Id) {
         self.0[id as usize / 32] |= 1 << (id % 32);
     }
 }
@@ -97,10 +101,10 @@ pub struct Exprs {
 }
 
 /// Produit `coef * f1^(n1/2) * f2^(n2/2) * ...`
-struct Product {
-    coef: (i64, i64),
-    factors: [(Id, i32); MAX_FACTORS],
-    len: usize,
+pub(crate) struct Product {
+    pub coef: (i64, i64),
+    pub factors: [(Id, i32); MAX_FACTORS],
+    pub len: usize,
 }
 
 impl Product {
@@ -148,11 +152,11 @@ fn reduce(p: i128, q: i128) -> Option<(i64, i64)> {
     Some((p / g, q / g))
 }
 
-fn rat_mul(a: (i64, i64), b: (i64, i64)) -> Option<(i64, i64)> {
+pub(crate) fn rat_mul(a: (i64, i64), b: (i64, i64)) -> Option<(i64, i64)> {
     reduce(a.0 as i128 * b.0 as i128, a.1 as i128 * b.1 as i128)
 }
 
-fn rat_add(a: (i64, i64), b: (i64, i64)) -> Option<(i64, i64)> {
+pub(crate) fn rat_add(a: (i64, i64), b: (i64, i64)) -> Option<(i64, i64)> {
     reduce(a.0 as i128 * b.1 as i128 + b.0 as i128 * a.1 as i128, a.1 as i128 * b.1 as i128)
 }
 
@@ -176,8 +180,13 @@ impl Exprs {
         }
     }
 
+    /// Nombre de nœuds, à rendre à `rollback`.
+    pub(crate) fn mark(&self) -> usize {
+        self.len
+    }
+
     /// Oublie les nœuds ajoutés depuis que le tableau en comptait `len`.
-    fn rollback(&mut self, len: usize) {
+    pub(crate) fn rollback(&mut self, len: usize) {
         self.len = len;
         self.full = false;
         self.order_root = None;
@@ -191,7 +200,7 @@ impl Exprs {
         self.nodes[id as usize]
     }
 
-    fn insert(&mut self, node: Node) -> Id {
+    pub(crate) fn insert(&mut self, node: Node) -> Id {
         if let Some(i) = self.nodes[..self.len].iter().position(|&n| n == node) {
             return i as Id;
         }
@@ -210,7 +219,7 @@ impl Exprs {
 
     /// Les nœuds dont dépend `root`, lui compris.
     pub fn reachable(&self, root: Id) -> NodeSet {
-        let mut set = NodeSet([0; MAX_NODES.div_ceil(32)]);
+        let mut set = NodeSet::new();
         set.insert(root);
         for id in (0..=root).rev() {
             if set.contains(id) {
@@ -334,7 +343,7 @@ impl Exprs {
         }
     }
 
-    fn product(&self, id: Id) -> Option<Product> {
+    pub(crate) fn product(&self, id: Id) -> Option<Product> {
         let mut out = Product { coef: (1, 1), factors: [(0, 0); MAX_FACTORS], len: 0 };
         self.split(id, 1, &mut out, 0)?;
         Some(out)
@@ -357,7 +366,7 @@ impl Exprs {
         self.insert(Node::Mul(whole, root))
     }
 
-    fn build(&mut self, product: &Product) -> Id {
+    pub(crate) fn build(&mut self, product: &Product) -> Id {
         if product.coef.0 == 0 {
             return self.int(0);
         }
@@ -458,7 +467,7 @@ impl Exprs {
         }
     }
 
-    fn pow(&mut self, a: Id, n: Id) -> Id {
+    pub(crate) fn pow(&mut self, a: Id, n: Id) -> Id {
         match self.node(n) {
             Node::Rat(0, _) => self.int(1),
             Node::Rat(1, 1) => a,
@@ -568,7 +577,7 @@ impl Exprs {
         self.images[root as usize]
     }
 
-    fn negate(&mut self, a: Id) -> Id {
+    pub(crate) fn negate(&mut self, a: Id) -> Id {
         let minus = self.int(-1);
         self.mul(minus, a)
     }

@@ -58,6 +58,7 @@ fichier et la place prise sur la calculatrice. Pour le refaire avec un `rustymat
 - `ia/src/math.rs` : exp, sin, cos, puissance et demi-précision
 - `src/study.rs` : tableaux de signe et de variation, zéros et limites
 - `src/study/exact.rs` : réponses calculées sans l'IA
+- `src/study/steps/` : étapes de calcul, tirées du calcul exact et jamais de l'IA
 - `src/study/check.rs` : vérification des réponses de l'IA
 - `src/expr.rs` : lecture, dérivation et évaluation des expressions
 - `src/expr/integral.rs` : primitives des formes courantes
@@ -68,7 +69,7 @@ fichier et la place prise sur la calculatrice. Pour le refaire avec un `rustymat
 - `src/layout.rs` : fractions et racines dessinées comme sur papier
 - `src/history.rs` : dernières fonctions étudiées
 - `src/app.rs` : clavier et enchaînement des écrans
-- `src/table_view.rs`, `src/curve_view.rs`, `src/ui.rs` : dessin
+- `src/table_view.rs`, `src/curve_view.rs`, `src/steps_view.rs`, `src/ui.rs` : dessin
 - `ia/` : le modèle, dans son propre paquet
 - `outils/emuler.py` : essai de l'application sans calculatrice
 - `src/eadk.rs` : appels système de la calculatrice

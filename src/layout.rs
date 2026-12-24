@@ -205,14 +205,16 @@ fn sum(text: &[u8], look: Look, depth: usize, x: i32, axis: i32, canvas: &mut dy
             continue;
         }
         row.term(&text[start..at]);
+        let arrow = text[at..].starts_with(b"->");
         row.word(match text[at] {
+            _ if arrow => "→",
             b'+' => "+",
             b'-' => "-",
             b'=' => "=",
             b',' => " ; ",
             _ => "≈",
         });
-        at += 1;
+        at += 1 + arrow as usize;
         start = at;
     }
     row.term(&text[start..]);
@@ -497,6 +499,7 @@ mod tests {
             ("1E-7", "1E-7"),
             ("aucune", "aucune"),
             ("u'*v=3", "u'·v=3"),
+            ("1/x->0^+", "1/+/→0/x"),
         ] {
             assert_eq!(show(text, SMALL_LOOK), expected, "{text}");
         }

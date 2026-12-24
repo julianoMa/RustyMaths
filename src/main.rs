@@ -12,6 +12,8 @@ mod curve_view;
 #[cfg(target_os = "none")]
 mod eadk;
 #[cfg(target_os = "none")]
+mod steps_view;
+#[cfg(target_os = "none")]
 mod table_view;
 #[cfg(target_os = "none")]
 mod ui;
