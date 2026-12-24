@@ -8,6 +8,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use rustymaths::memory::Memory;
 use rustymaths::model::Model;
+use rustymaths::save;
 
 use crate::app::App;
 use crate::eadk::{Color, Point, Rect, SCREEN_HEIGHT, SCREEN_WIDTH};
@@ -28,6 +29,8 @@ const GLYPH: usize = 4 + LARGE_AREA + SMALL.0 * SMALL.1;
 
 static KEYS: AtomicU64 = AtomicU64::new(0);
 static mut SCREEN: [Rgba; WIDTH * HEIGHT] = [[0, 0, 0, 255]; WIDTH * HEIGHT];
+/// La page le recopie dans le navigateur.
+static mut SAVED: [u8; save::SIZE] = [0; save::SIZE];
 static mut MEMORY: Memory = Memory::new();
 static mut APP: Option<App<'static>> = None;
 
@@ -55,6 +58,22 @@ pub extern "C" fn pc_step(keys: u64) -> bool {
 #[no_mangle]
 pub extern "C" fn pc_screen() -> *const Rgba {
     addr_of!(SCREEN).cast()
+}
+
+/// Ce que la page doit garder : à remettre avant `pc_start`, à relire après `pc_step`.
+#[no_mangle]
+pub extern "C" fn pc_save_ptr() -> *mut u8 {
+    addr_of_mut!(SAVED).cast()
+}
+
+#[no_mangle]
+pub extern "C" fn pc_save_len() -> usize {
+    save::SIZE
+}
+
+pub fn saved_data() -> &'static mut [u8; save::SIZE] {
+    // SAFETY: un seul fil d'exécution, et chaque référence est lâchée avant l'appel suivant.
+    unsafe { &mut *addr_of_mut!(SAVED) }
 }
 
 fn rgba(Color(c): Color) -> Rgba {

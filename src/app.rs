@@ -6,6 +6,7 @@ use rustymaths::memory::Memory;
 use rustymaths::model::Model;
 use rustymaths::pretty::SMALL;
 use rustymaths::query::{self, Task};
+use rustymaths::save;
 use rustymaths::study::{Error, Kind, Mark, Mistake, Relation, Verdict};
 use rustymaths::text::Text;
 
@@ -147,8 +148,18 @@ impl<'a> App<'a> {
         }
     }
 
-    /// Premier dessin.
+    /// Écrit aussitôt ce qui change : Home ferme l'application sans prévenir.
+    fn save(&self) {
+        if let Some(data) = eadk::saved_data() {
+            save::write(data, ui::is_dark(), &self.memory.history);
+        }
+    }
+
+    /// Reprend le thème et l'historique, puis dessine.
     pub fn start(&mut self) {
+        if let Some(data) = eadk::saved_data() {
+            ui::set_dark(save::read(data, &mut self.memory.history));
+        }
         self.draw();
         // Une touche encore enfoncée au lancement ne compte pas.
         self.previous = Keys::scan();
@@ -205,7 +216,8 @@ impl<'a> App<'a> {
 
     fn handle(&mut self, pressed: Keys) {
         if pressed.contains(Key::Toolbox) {
-            ui::toggle_theme();
+            ui::set_dark(!ui::is_dark());
+            self.save();
             // Tout l'écran change de couleur.
             self.drawn = None;
             return;
@@ -471,6 +483,7 @@ impl<'a> App<'a> {
             return;
         }
         self.memory.history.push(self.expr.as_bytes());
+        self.save();
         self.screen = Screen::Computing;
         self.draw();
 

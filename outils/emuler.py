@@ -3,8 +3,8 @@
     npx nwlink@1.0.0 nwa-bin -ts 0x10000000 rustymaths.nwa app.bin
     python outils/emuler.py app.bin
 
-Tape des calculs, vérifie que l'application répond puis se ferme avec Retour, et
-mesure la pile utilisée au pire moment. `--ecrans` affiche les textes écrits et
+Tape des calculs, vérifie que l'application répond, garde l'historique et se ferme avec
+Retour, et mesure la pile utilisée au pire moment. `--ecrans` affiche les textes écrits et
 `--vitesse` compte les instructions d'une réponse de l'IA et d'un tableau.
 """
 import hashlib
@@ -42,6 +42,9 @@ RAM_SIZE = STACK_SIZE = 0x40000
 DRAW_STRING, END = SYSTEM + 0x100, SYSTEM + 0x200
 UNUSED = b"\xa5"
 WIDTH, HEIGHT = 320, 240
+# Le système d'une N0120, réduit à ce que `eadk::saved_data` lit pour trouver la zone des
+# scripts Python : l'emplacement B, l'en-tête de la mémoire vive et la zone elle-même.
+SLOT_B, SYSTEM_RAM, SCRIPTS, SCRIPTS_SIZE = 0x90420000, 0x24000000, 0x24010000, 43008
 PUSH_RECT, VBLANK, SCAN, SLEEP = 0x14, 0x15, 0x22, 0x31
 
 # `!` est EXE, `o` OK, `T` la boîte à outils, `=` Retour, `p` la puissance, `P` pi, `V` Var ; `e l s c t r` écrivent
@@ -100,8 +103,8 @@ SPEEDS = ["xtx)!>!====", "xp2*sx)!>!====", "tx)-1!v!====", "sx)+x!vv>!!=====", "
 
 
 class Calculator:
-    def __init__(self, data, keys):
-        self.keys = list(keys)
+    def __init__(self, data, keys, scripts=None):
+        self.keys, self.all_texts = list(keys), []
         self.scans, self.texts, self.log = 0, [], hashlib.sha256()
         # Deux octets par pixel ; `pixels` compte ceux qui ont été écrits.
         self.screen, self.pixels = bytearray(2 * WIDTH * HEIGHT), 0
@@ -116,6 +119,12 @@ class Calculator:
         uc.mem_write(DRAW_STRING, b"\x70\x47")  # bx lr
         uc.hook_add(UC_HOOK_INTR, self.system_call)
         uc.hook_add(UC_HOOK_CODE, self.draw_string, begin=DRAW_STRING, end=DRAW_STRING)
+        if scripts is not None:
+            uc.mem_map(SYSTEM_RAM, 0x40000)
+            uc.mem_write(SLOT_B, struct.pack("<I8sII", 0xDEC0EDFE, b"23.2.5", SCRIPTS, SCRIPTS_SIZE))
+            uc.mem_write(SYSTEM_RAM, struct.pack("<4I", 0xEFEEDBBA, 0, SLOT_B, 0xEFEEDBBA))
+            magic = struct.pack("<I", 0xEE0BDDBA)
+            uc.mem_write(SCRIPTS, magic + scripts.ljust(SCRIPTS_SIZE, b"\0") + magic)
         self.entry = FLASH + struct.unpack_from("<I", data, 20)[0]
 
     def run(self):
@@ -168,6 +177,7 @@ class Calculator:
         text = bytes(uc.mem_read(address, 140)).split(b"\0")[0].decode()
         back = int.from_bytes(uc.mem_read(sp, 2), "little")
         self.texts.append(text)
+        self.all_texts.append(text)
         # Sans la police : chaque caractère est un rectangle d'une couleur à lui.
         x, y, (width, height) = point & 0xFFFF, point >> 16, (10, 18) if large & 1 else (7, 14)
         for char in text:
@@ -214,12 +224,33 @@ def play(keys):
     return calculator.run(), calculator.log.hexdigest()
 
 
+def check_save():
+    """Le thème et l'historique reviennent, et les scripts Python restent intacts."""
+    with open(sys.argv[1], "rb") as file:
+        data = file.read()
+    content = b"essai.py\0\1print(1)\0"
+    script = struct.pack("<H", 2 + len(content)) + content
+    first = Calculator(data, "Tx+1!!====", script)
+    first.run()
+    kept = bytes(first.uc.mem_read(SCRIPTS + 4, SCRIPTS_SIZE))
+    # L'historique, sa première fonction, puis sa dérivée : sans lui, fermée trop tôt.
+    second = Calculator(data, "^!!!====", kept)
+    second.run()
+    after = bytes(second.uc.mem_read(SCRIPTS + 4, SCRIPTS_SIZE))
+    if not (kept.startswith(script) and kept == after and b"rustymaths.sav" in kept):
+        raise RuntimeError("La zone des scripts Python a été abîmée.")
+    if "clair" not in second.all_texts:
+        raise RuntimeError("Le thème sombre n'a pas été gardé.")
+    print("Thème et historique gardés après la fermeture")
+
+
 if __name__ == "__main__":
     if "--vitesse" in sys.argv:
         for keys in SPEEDS:
             instructions, pixels = play(keys)
             print(f"{instructions / 1e6:.1f} M instructions, {pixels / 1e6:.2f} M pixels : {keys}")
         sys.exit()
+    check_save()
     with multiprocessing.Pool() as pool:
         results = pool.map(play, SESSIONS, chunksize=1)
     for keys, (stack, log) in zip(SESSIONS, results):

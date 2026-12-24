@@ -95,7 +95,11 @@ tous les écrans.
 
 **Quitter.** Sur le champ `f(x)`, appuie sur `Retour` pour l'effacer, puis encore sur
 `Retour` pour sortir aussitôt. C'est plus rapide que la touche `Home`, et c'est la façon
-recommandée. L'historique et le thème reviennent à zéro quand on quitte l'application.
+recommandée. L'historique et le thème sont gardés.
+
+**Où sont-ils gardés ?** Dans un petit fichier `rustymaths.sav`, à côté de tes scripts Python :
+il prend moins de 500 octets, et l'application ne touche pas à tes scripts. Il disparaît avec
+eux quand la calculatrice est réinitialisée. S'il n'y a plus de place, rien n'est gardé.
 
 | Touche | Dans un tableau ou sur une courbe |
 | --- | --- |

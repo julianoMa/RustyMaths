@@ -41,8 +41,8 @@ pub fn is_dark() -> bool {
 }
 
 /// Change de thème ; il faut ensuite redessiner l'écran.
-pub fn toggle_theme() {
-    DARK.store(!is_dark(), Ordering::Relaxed);
+pub fn set_dark(dark: bool) {
+    DARK.store(dark, Ordering::Relaxed);
 }
 
 pub const BACKGROUND: Color = Color::new((255, 255, 255), (20, 22, 30));
