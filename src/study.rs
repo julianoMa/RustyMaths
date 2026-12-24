@@ -12,6 +12,7 @@ use crate::label::{snap, Label};
 use crate::num::{abs, Num};
 
 mod check;
+mod exact;
 pub use check::Verdict;
 
 /// Nombre maximal de colonnes d'un tableau.

@@ -2,16 +2,20 @@
 //!
 //! Une réponse n'est déclarée juste ou fausse que si le calcul le montre ; dans
 //! le doute, elle est « non vérifiée ».
+use core::f64::consts::PI;
+
 use super::{abs, Error, Limit, Point, Points, Side, Workspace};
-use crate::expr::{Id, Node};
+use crate::expr::{gcd, Id, Node};
+use crate::label::fraction;
 use crate::num::Num;
 use crate::query::Task;
-use crate::text::Text;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Verdict {
     /// Calculée sans l'IA.
     Exact,
+    /// Calculée sans l'IA, avec des valeurs arrondies.
+    Rounded,
     Right,
     Wrong,
     /// Les solutions données sont justes, mais il en manque.
@@ -27,9 +31,9 @@ const SAMPLES: [f64; 24] = [
 ];
 /// Écart relatif en dessous duquel deux valeurs sont égales.
 const SAME: f64 = 1e-6;
-const NONE: &[u8] = b"aucune";
-/// Demi-largeurs de l'intervalle où chercher les solutions d'une équation
-/// trigonométrique, de plus en plus petites s'il y en a trop.
+pub(super) const NONE: &[u8] = b"aucune";
+/// Demi-largeurs de l'intervalle où chercher les zéros d'une fonction comme
+/// `x+sin(x)`, de plus en plus petites s'il y en a trop.
 const WINDOWS: [f64; 3] = [20.0, 7.0, 2.0];
 /// Au-delà, les solutions `k*pi/n` sortent de l'intervalle.
 const MAX_K: i32 = 60;
@@ -60,25 +64,55 @@ fn same(a: Num, b: Num) -> Option<bool> {
     }
 }
 
-impl Workspace {
-    /// Dérivée exacte de `expr`. La mémoire doit venir d'être initialisée.
-    // À part, comme `check` : sinon leurs piles s'ajoutent dans l'application.
-    #[inline(never)]
-    pub fn derivative<const N: usize>(
-        &mut self,
-        expr: &[u8],
-        out: &mut Text<N>,
-    ) -> Result<(), Error> {
-        let f = self.exprs.parse(expr).map_err(|_| Error::Syntax)?;
-        self.exprs.write_derivative(f, out).ok_or(Error::TooLong)?;
-        // Le texte affiché est relu et comparé, comme une réponse de l'IA.
-        match self.check_function(Task::Derive, f, out.as_bytes()) {
-            Verdict::Right => Ok(()),
-            _ => Err(Error::Unsure),
-        }
+/// Durée `p/q`, ou `p*pi/q`.
+#[derive(Clone, Copy)]
+pub(super) struct Period {
+    pub p: i64,
+    pub q: i64,
+    pub pi: bool,
+}
+
+impl Period {
+    /// Période de sin(slope*x).
+    fn of_slope(slope: f64) -> Option<Self> {
+        let find = |x: f64| fraction(x, 1e-13 * x, 1000).filter(|f| f.0 != 0 && f.0 <= 1000);
+        let (pi, (p, q)) = match find(slope) {
+            Some(slope) => (true, slope),
+            None => (false, find(slope / PI)?),
+        };
+        // 2*pi/slope
+        Some(Self { p: 2 * q, q: p, pi }.reduced())
     }
 
+    fn reduced(self) -> Self {
+        let g = gcd(self.p as u64, self.q as u64) as i64;
+        Self { p: self.p / g, q: self.q / g, ..self }
+    }
+
+    /// Plus petite période commune.
+    fn common(self, other: Self) -> Option<Self> {
+        if self.pi != other.pi {
+            return None;
+        }
+        let g = gcd(self.p as u64, other.p as u64) as i64;
+        let p = (self.p / g).checked_mul(other.p)?;
+        let q = gcd(self.q as u64, other.q as u64) as i64;
+        Some(Self { p, q, pi: self.pi }.reduced())
+    }
+
+    /// La période divisée par `n`.
+    pub fn divided(self, n: i64) -> Self {
+        Self { q: self.q * n, ..self }.reduced()
+    }
+
+    pub fn value(self) -> f64 {
+        self.p as f64 / self.q as f64 * if self.pi { PI } else { 1.0 }
+    }
+}
+
+impl Workspace {
     /// Vérifie une réponse. La mémoire doit venir d'être initialisée.
+    // À part, comme `exact` : sinon leurs piles s'ajoutent dans l'application.
     #[inline(never)]
     pub fn check(&mut self, task: Task, expr: &[u8], point: &[u8], answer: &[u8]) -> Verdict {
         let Ok(f) = self.exprs.parse(expr) else { return Verdict::Unsure };
@@ -86,13 +120,13 @@ impl Workspace {
         match task {
             Task::Derive | Task::Primitive => self.check_function(task, f, answer),
             Task::Solve => self.check_solutions(f, answer).unwrap_or(Verdict::Unsure),
-            Task::Limit => self.check_limit(f, trim(point), answer).unwrap_or(Verdict::Unsure),
+            Task::Limit => self.check_limit(f, point, answer).unwrap_or(Verdict::Unsure),
         }
     }
 
     // --- Dérivées et primitives ---
 
-    fn check_function(&mut self, task: Task, f: Id, answer: &[u8]) -> Verdict {
+    pub(super) fn check_function(&mut self, task: Task, f: Id, answer: &[u8]) -> Verdict {
         let Ok(answer) = self.exprs.parse_answer(answer) else { return Verdict::Unsure };
         let (found, expected) = match task {
             Task::Derive => (answer, self.exprs.derive(f)),
@@ -131,7 +165,9 @@ impl Workspace {
 
     // --- Équations ---
 
-    fn check_solutions(&mut self, f: Id, answer: &[u8]) -> Result<Verdict, Error> {
+    /// Points où f peut s'annuler. Pour une fonction périodique, sur une période
+    /// autour de 0 ; si x est aussi hors des sinus, sur un intervalle limité.
+    pub(super) fn find_zeros(&mut self, f: Id) -> Result<Points, Error> {
         let simple = self.exprs.simplify(f);
         self.check_size()?;
         // Une fonction nulle sur tout un intervalle a une infinité de solutions.
@@ -143,6 +179,27 @@ impl Workspace {
             return Err(Error::Unsure);
         }
 
+        let mut points = Points::new();
+        if !self.exprs.is_periodic(f) {
+            self.all_zeros(f, simple, f64::INFINITY, &mut points)?;
+        } else if let Some(period) = self.period(f) {
+            self.all_zeros(f, simple, 0.51 * period.value(), &mut points)?;
+        } else {
+            for width in WINDOWS {
+                points = Points::new();
+                match self.all_zeros(f, simple, width, &mut points) {
+                    Err(Error::TooMany) if width != WINDOWS[2] => {}
+                    result => {
+                        result?;
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(points)
+    }
+
+    pub(super) fn check_solutions(&mut self, f: Id, answer: &[u8]) -> Result<Verdict, Error> {
         let general = answer.contains(&b'k');
         if answer != NONE {
             for part in answer.split(|&c| c == b',') {
@@ -166,43 +223,37 @@ impl Workspace {
             }
         }
 
-        let periodic = self.exprs.is_periodic(f);
-        let (mut points, mut window) = (Points::new(), f64::INFINITY);
-        if periodic {
-            for width in WINDOWS {
-                window = width;
-                points = Points::new();
-                match self.all_zeros(f, simple, window, &mut points) {
-                    Err(Error::TooMany) if width != WINDOWS[2] => {}
-                    result => {
-                        result?;
-                        break;
-                    }
-                }
-            }
-        } else {
-            self.all_zeros(f, simple, window, &mut points)?;
-        }
-
+        let points = self.find_zeros(f)?;
         for &p in points.as_slice() {
             let y = self.exprs.eval(f, p.num());
             if !y.is_defined() || !y.maybe_zero() || self.is_listed(answer, general, p)? {
                 continue;
             }
-            // Un zéro isolé est sûr ; sinon, ce peut être un effet d'arrondi.
-            let h = 1e-4 * abs(p.x).max(1.0);
-            let near = [p.x - h, p.x + h].map(|x| self.exprs.eval(f, Num::new(x, 0.0)));
-            return match near.iter().all(|y| !y.is_defined() || y.sign() != 0) {
+            return match self.is_isolated(f, p) {
                 true if answer == NONE => Ok(Verdict::Wrong),
                 true => Ok(Verdict::Missing),
                 false => Err(Error::Unsure),
             };
         }
-        // Hors de l'intervalle, seule une fonction périodique se répète.
-        if periodic && !general && self.varies_outside_trig(f) {
-            return Err(Error::Unsure);
+        if self.exprs.is_periodic(f) && !general {
+            match self.period(f) {
+                // Il peut y avoir d'autres solutions hors de l'intervalle.
+                None => return Err(Error::Unsure),
+                // Chaque solution se répète.
+                Some(_) if answer != NONE => return Ok(Verdict::Missing),
+                Some(_) => {}
+            }
         }
         Ok(Verdict::Right)
+    }
+
+    /// Un zéro isolé est sûr ; sinon, ce peut être un effet d'arrondi.
+    pub(super) fn is_isolated(&mut self, f: Id, p: Point) -> bool {
+        [1e-4, 3.7e-5].iter().any(|h| {
+            let h = h * abs(p.x).max(1.0);
+            let near = [p.x - h, p.x + h].map(|x| self.exprs.eval(f, Num::new(x, 0.0)));
+            near.iter().all(|y| !y.is_defined() || y.sign() != 0)
+        })
     }
 
     /// Une solution écrite par l'IA : un nombre, ou une expression en `k`.
@@ -249,31 +300,43 @@ impl Workspace {
         Ok(false)
     }
 
-    /// x apparaît-il ailleurs que dans un sinus ou un cosinus ?
-    fn varies_outside_trig(&self, root: Id) -> bool {
+    /// Une période de f, si x n'apparaît que dans des sinus et des cosinus de
+    /// fonctions affines, de pentes rationnelles ou multiples rationnels de pi.
+    pub(super) fn period(&self, root: Id) -> Option<Period> {
         let mut set = [false; crate::expr::MAX_NODES];
         set[root as usize] = true;
+        let mut period: Option<Period> = None;
         for id in (0..=root).rev() {
             if !set[id as usize] {
                 continue;
             }
-            match self.exprs.node(id) {
-                Node::X => return true,
-                Node::Sin(_) | Node::Cos(_) => {}
-                node => {
-                    for child in node.children().into_iter().flatten() {
-                        set[child as usize] = true;
+            let node = self.exprs.node(id);
+            if node == Node::X {
+                return None;
+            }
+            if let Node::Sin(u) | Node::Cos(u) = node {
+                if let Some((poly, degree)) = self.exprs.polynomial(u) {
+                    if degree == 1 {
+                        let next = Period::of_slope(abs(poly[1]))?;
+                        period = Some(period.map_or(Some(next), |p| p.common(next))?);
+                    }
+                    if degree <= 1 {
+                        continue;
                     }
                 }
             }
+            for child in node.children().into_iter().flatten() {
+                set[child as usize] = true;
+            }
         }
-        false
+        period
     }
 
     // --- Limites ---
 
-    fn check_limit(&mut self, f: Id, point: &[u8], answer: &[u8]) -> Result<Verdict, Error> {
-        let (point, sides): (_, &[Side]) = match point {
+    /// `None` si f n'a pas de limite.
+    pub(super) fn find_limit(&mut self, f: Id, point: &[u8]) -> Result<Option<Limit>, Error> {
+        let (point, sides): (_, &[Side]) = match trim(point) {
             [rest @ .., b'+'] => (rest, &[1]),
             [rest @ .., b'-'] => (rest, &[-1]),
             _ => (point, &[-1, 1]),
@@ -281,7 +344,6 @@ impl Workspace {
         let p = self.bound(point)?;
         let sides = if p.x.is_infinite() { &[1] } else { sides };
 
-        // `None` : f n'a pas de limite.
         let mut expected: Option<Option<Limit>> = None;
         for &side in sides {
             if !self.is_defined_near(f, p, side) {
@@ -301,8 +363,11 @@ impl Workspace {
                 _ => None,
             });
         }
-        let expected = expected.ok_or(Error::Unsure)?;
+        expected.ok_or(Error::Unsure)
+    }
 
+    fn check_limit(&mut self, f: Id, point: &[u8], answer: &[u8]) -> Result<Verdict, Error> {
+        let expected = self.find_limit(f, point)?;
         let found = match answer {
             NONE => None,
             b"oo" | b"+oo" | b"inf" | b"+inf" => Some(Limit::Infinite(1)),

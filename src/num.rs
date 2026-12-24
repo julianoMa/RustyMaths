@@ -287,7 +287,21 @@ impl Num {
         Self::normalized(y, e, err / y as f32 + EPS * y as f32)
     }
 
+    /// Trop petit pour que sin(x), arctan(x) ou arcsin(x) diffèrent de x. À
+    /// traiter à part : en f64, un tel nombre peut devenir nul.
+    fn is_tiny(self) -> bool {
+        self.is_known() && !self.maybe_zero() && self.e < -30
+    }
+
+    /// x, avec l'erreur d'un développement limité.
+    fn first_order(self) -> Self {
+        Self::normalized(self.m, self.e, self.err + EPS * abs(self.m) as f32)
+    }
+
     pub fn sin(self) -> Self {
+        if self.is_tiny() {
+            return self.first_order();
+        }
         self.periodic(libm::sin)
     }
 
@@ -296,6 +310,9 @@ impl Num {
     }
 
     pub fn atan(self) -> Self {
+        if self.is_tiny() {
+            return self.first_order();
+        }
         if !self.is_known() {
             return self;
         }
@@ -304,6 +321,9 @@ impl Num {
     }
 
     pub fn asin(self) -> Self {
+        if self.is_tiny() {
+            return self.first_order();
+        }
         if !self.is_known() {
             return self;
         }

@@ -1,23 +1,29 @@
-//! Écriture d'une dérivée exacte, sous une forme proche de celle d'un cours.
+//! Écriture d'une dérivée ou d'une primitive exacte, sous une forme proche de celle d'un cours.
 use super::{gcd, rat_add, rat_mul, reduce, Exprs, Id, Node, Product, MAX_DEGREE};
 use crate::label::push_int;
 use crate::text::Text;
 
 type Rat = (i64, i64);
 /// Coefficients exacts, du terme constant au plus haut degré.
-type RatPoly = [Rat; MAX_DEGREE + 1];
+pub(super) type RatPoly = [Rat; MAX_DEGREE + 1];
 
 const ZERO: RatPoly = [(0, 1); MAX_DEGREE + 1];
 /// Chaque niveau occupe environ 1 Ko de pile.
 const POLY_DEPTH: usize = 8;
 const WRITE_DEPTH: usize = 12;
-const MAX_TERMS: usize = 24;
+pub(super) const MAX_TERMS: usize = 24;
 
 /// Somme en cours d'écriture : un polynôme et d'autres termes.
-struct Sum {
+pub(super) struct Sum {
     poly: RatPoly,
     others: [Id; MAX_TERMS],
     len: usize,
+}
+
+impl Sum {
+    pub(super) fn new() -> Self {
+        Self { poly: ZERO, others: [0; MAX_TERMS], len: 0 }
+    }
 }
 
 impl Exprs {
@@ -27,19 +33,30 @@ impl Exprs {
         // Terme par terme, pour garder la forme de la somme de départ.
         let (terms, len) = self.terms(root)?;
         let many = len > 1;
-        let mut sum = Sum { poly: ZERO, others: [0; MAX_TERMS], len: 0 };
+        let mut sum = Sum::new();
         for &term in terms[..len].iter().rev() {
             let derivative = self.derive(term);
             let derivative = self.tidy(derivative);
-            let (parts, len) = self.terms(derivative)?;
-            for &part in parts[..len].iter().rev() {
-                self.collect(part, len > 1 || many, &mut sum)?;
-            }
+            self.collect_terms(derivative, many, &mut sum)?;
         }
+        self.write_sum(&sum, out)
+    }
+
+    pub(super) fn collect_terms(&mut self, id: Id, many: bool, sum: &mut Sum) -> Option<()> {
+        let (parts, len) = self.terms(id)?;
+        for &part in parts[..len].iter().rev() {
+            self.collect(part, len > 1 || many, sum)?;
+        }
+        Some(())
+    }
+
+    pub(super) fn write_sum<const N: usize>(&mut self, sum: &Sum, out: &mut Text<N>) -> Option<()> {
         // Le polynôme d'abord, sauf une simple constante : ln(x)+1.
+        // De même s'il commence par un signe moins : x*ln(x)-x.
         let poly = self.polynomial_node(&sum.poly);
-        let constant = matches!(self.node(poly), Node::Rat(..));
-        let mut total = if constant { None } else { Some(poly) };
+        let leading = sum.poly.iter().rfind(|c| c.0 != 0);
+        let last = matches!(self.node(poly), Node::Rat(..)) || leading.is_some_and(|c| c.0 < 0);
+        let mut total = if last { None } else { Some(poly) };
         for &term in &sum.others[..sum.len] {
             total = Some(match total {
                 None => term,
@@ -47,7 +64,7 @@ impl Exprs {
             });
         }
         let total = match total {
-            Some(total) if !constant || self.node(poly) == Node::Rat(0, 1) => total,
+            Some(total) if !last || self.node(poly) == Node::Rat(0, 1) => total,
             Some(total) => self.insert(Node::Add(total, poly)),
             None => poly,
         };
@@ -57,7 +74,7 @@ impl Exprs {
     }
 
     /// Termes d'une somme, du dernier au premier.
-    fn terms(&self, root: Id) -> Option<([Id; MAX_TERMS], usize)> {
+    pub(super) fn terms(&self, root: Id) -> Option<([Id; MAX_TERMS], usize)> {
         let (mut done, mut len) = ([0; MAX_TERMS], 0);
         let (mut todo, mut waiting) = ([root; MAX_TERMS], 1);
         while waiting > 0 {
@@ -109,6 +126,7 @@ impl Exprs {
             }
             let merged = self.add(sum.others[i], term);
             let merged = self.tidy(merged);
+            let merged = self.extracted(merged)?;
             sum.len -= 1;
             sum.others.copy_within(i + 1..=sum.len, i);
             // Une somme factorisée reste un seul terme.
@@ -121,6 +139,13 @@ impl Exprs {
         *sum.others.get_mut(sum.len)? = term;
         sum.len += 1;
         Some(())
+    }
+
+    /// Le terme, où le coefficient commun de chaque somme est en facteur.
+    pub(super) fn extracted(&mut self, term: Id) -> Option<Id> {
+        let mut product = self.product(term)?;
+        self.extract_contents(&mut product)?;
+        Some(self.build(&product))
     }
 
     /// Met en facteur le coefficient commun de chaque somme du numérateur.
@@ -168,7 +193,7 @@ impl Exprs {
     }
 
     /// Développe et ordonne chaque somme qui est un polynôme.
-    fn tidy(&mut self, root: Id) -> Id {
+    pub(super) fn tidy(&mut self, root: Id) -> Id {
         let set = self.reachable(root);
         for id in (0..=root).filter(|&id| set.contains(id)) {
             let image = |child: Id| self.images[child as usize];
@@ -193,7 +218,7 @@ impl Exprs {
         self.images[root as usize]
     }
 
-    fn exact_polynomial(&self, id: Id, depth: usize) -> Option<RatPoly> {
+    pub(super) fn exact_polynomial(&self, id: Id, depth: usize) -> Option<RatPoly> {
         if depth > POLY_DEPTH {
             return None;
         }
@@ -227,7 +252,7 @@ impl Exprs {
         Some(out)
     }
 
-    fn polynomial_node(&mut self, poly: &RatPoly) -> Id {
+    pub(super) fn polynomial_node(&mut self, poly: &RatPoly) -> Id {
         let mut sum = None;
         let count = poly.iter().filter(|c| c.0 != 0).count();
         let top = poly.iter().rposition(|c| c.0 != 0).unwrap_or(0);
@@ -279,14 +304,33 @@ impl Exprs {
         out: &mut Text<N>,
         depth: usize,
     ) -> Option<()> {
-        let factors = &product.factors[..product.len];
+        // sin(u)^n / cos(u)^n s'écrit tan(u)^n.
+        let mut factors = product.factors;
+        let (mut len, mut tangent) = (product.len, None);
+        for &(sin, half) in &product.factors[..product.len] {
+            let Node::Sin(u) = self.node(sin) else { continue };
+            let cos = |f: &&(Id, i32)| f.1 == -half && self.node(f.0) == Node::Cos(u);
+            let cos = product.factors[..product.len].iter().find(cos).map(|f| f.0);
+            if let (Some(cos), true) = (cos, half > 0 && half % 2 == 0) {
+                tangent = Some((u, half / 2));
+                len = 0;
+                for &f in product.factors[..product.len].iter().filter(|f| f.0 != sin && f.0 != cos)
+                {
+                    factors[len] = f;
+                    len += 1;
+                }
+                break;
+            }
+        }
+        let factors = &factors[..len];
         let (p, q) = (product.coef.0.checked_abs()?, product.coef.1);
         let count = |side: i32| {
             let halves = factors.iter().map(|f| f.1 * side).filter(|&half| half > 0);
             halves.map(|half| (half > 1) as usize + (half % 2) as usize).sum::<usize>()
         };
         for (side, coef) in [(1, p), (-1, q)] {
-            let count = count(side) + (coef != 1) as usize;
+            let tangent = tangent.filter(|_| side > 0);
+            let count = count(side) + (coef != 1) as usize + tangent.is_some() as usize;
             if side < 0 {
                 if count == 0 {
                     break;
@@ -315,6 +359,16 @@ impl Exprs {
                         self.write(base, out, depth + 1)?;
                         push(out, b")")?;
                     }
+                }
+            }
+            if let Some((u, n)) = tangent {
+                separate(&mut first, out)?;
+                push(out, b"tan(")?;
+                self.write(u, out, depth + 1)?;
+                push(out, b")")?;
+                if n != 1 {
+                    push(out, b"^")?;
+                    push_number(n as i64, out)?;
                 }
             }
             if group {
@@ -351,6 +405,16 @@ impl Exprs {
             Node::Atan(_) => b"arctan",
             Node::Asin(_) => b"arcsin",
             Node::Add(..) => b"",
+            Node::Abs(u) => {
+                push(out, b"|")?;
+                self.write(u, out, depth + 1)?;
+                push(out, b"|")?;
+                if n != 1 {
+                    push(out, b"^")?;
+                    push_number(n as i64, out)?;
+                }
+                return Some(());
+            }
             Node::Pow(a, exponent) => {
                 if n != 1 {
                     push(out, b"(")?;

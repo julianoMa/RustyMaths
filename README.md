@@ -89,19 +89,21 @@ RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est p
 
 ## Peut-on se fier aux réponses ?
 
-- **La dérivée** est calculée sans l'IA : elle est exacte.
-- **Primitive, équation et limite** viennent de l'IA, qui **se trompe parfois** : par
-  exemple, sa primitive de `cos(x)^2` est fausse. L'application refait donc le calcul
-  autrement et affiche sous la réponse :
+- **Dérivée, primitive, équation et limite** sont calculées sans l'IA quand l'application
+  sait le faire, ce qui est presque toujours le cas. Sinon, l'IA répond, et comme elle
+  **se trompe parfois**, l'application vérifie. Un message sous la réponse dit ce qu'il en
+  est :
 
   | Message | Ce que ça veut dire |
   | --- | --- |
-  | Réponse vérifiée par le calcul | Tu peux t'y fier. |
+  | Calculée et vérifiée, sans l'IA | Tu peux t'y fier. |
+  | Valeurs arrondies, sans l'IA | Tu peux t'y fier, mais il n'y a pas de forme exacte. |
+  | Réponse vérifiée par le calcul | L'IA a répondu juste : tu peux t'y fier. |
   | Réponse fausse, ne t'y fie pas | L'IA s'est trompée. |
   | Incomplet : il manque une solution | Les solutions données sont justes, mais il y en a d'autres. |
   | Non vérifiée : l'IA peut se tromper | L'application n'a pas pu conclure : vérifie toi-même. |
 
-  La vérification compare des valeurs approchées : c'est très fiable, mais ce n'est pas une
+  Ces calculs s'appuient sur des valeurs approchées : c'est très fiable, mais ce n'est pas une
   démonstration.
 - **Les tableaux et la courbe** sont calculés sans l'IA. Ils sont plus fiables, mais
   deux zéros très proches peuvent échapper à la recherche quand la fonction n'est pas

@@ -279,26 +279,32 @@ impl<'a> App<'a> {
         };
     }
 
-    /// Dérivée exacte, ou réponse de l'IA suivie de sa vérification. L'IA et la
-    /// vérification se partagent la même mémoire, l'une après l'autre.
+    /// Réponse calculée sans l'IA si possible. Sinon, réponse de l'IA suivie de sa
+    /// vérification. L'IA et les calculs se partagent la même mémoire, l'un après
+    /// l'autre.
     fn answer(&mut self, task: Task) -> Screen {
         let mut answer = Text::new();
         let expr = self.expr.as_bytes();
-        if task == Task::Derive {
-            match self.memory.new_workspace().derivative(expr, &mut answer) {
-                Ok(()) => return Screen::Answer(answer, Some(Verdict::Exact)),
-                Err(error @ Error::Syntax) => return Screen::Error(error.message()),
-                // Trop compliquée pour le calcul : on demande à l'IA.
-                Err(_) => {}
-            }
-        }
-        let spaced = query::space_operators(expr);
         let point = if task == Task::Limit { self.point.as_bytes() } else { b"" };
+        let rounded = match self.memory.new_workspace().exact(task, expr, point, &mut answer) {
+            Ok(Verdict::Rounded) => Some(answer),
+            Ok(verdict) => return Screen::Answer(answer, Some(verdict)),
+            Err(error @ Error::Syntax) => return Screen::Error(error.message()),
+            // Trop compliqué pour le calcul.
+            Err(_) => None,
+        };
+        // L'IA connaît peut-être une forme exacte.
+        let spaced = query::space_operators(expr);
         let state = self.memory.state();
         query::ask(&self.model, state, task, spaced.as_bytes(), point, &mut answer);
         let verdict = (!answer.as_bytes().starts_with(b"Trop long"))
             .then(|| self.memory.new_workspace().check(task, expr, point, answer.as_bytes()));
-        Screen::Answer(answer, verdict)
+        match rounded {
+            Some(rounded) if verdict != Some(Verdict::Right) => {
+                Screen::Answer(rounded, Some(Verdict::Rounded))
+            }
+            _ => Screen::Answer(answer, verdict),
+        }
     }
 
     // --- Dessin ---
@@ -446,7 +452,8 @@ impl<'a> App<'a> {
 /// Bandeau sous la réponse : peut-on s'y fier ?
 fn draw_verdict(verdict: Verdict) {
     let (message, color, tint) = match verdict {
-        Verdict::Exact => ("Calcul exact, sans l'IA", ui::UP, ui::UP_TINT),
+        Verdict::Exact => ("Calculée et vérifiée, sans l'IA", ui::UP, ui::UP_TINT),
+        Verdict::Rounded => ("Valeurs arrondies, sans l'IA", ui::UP, ui::UP_TINT),
         Verdict::Right => ("Réponse vérifiée par le calcul", ui::UP, ui::UP_TINT),
         Verdict::Wrong => ("Réponse fausse, ne t'y fie pas", ui::DOWN, ui::DOWN_TINT),
         Verdict::Missing => ("Incomplet : il manque une solution", ui::DOWN, ui::DOWN_TINT),

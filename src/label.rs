@@ -109,7 +109,7 @@ fn decimal(x: f64, digits: i32) -> Text<16> {
 }
 
 /// Fraction `p/q` à moins de `err` de x, avec `q <= max_q`.
-fn fraction(x: f64, err: f64, max_q: i64) -> Option<(i64, i64)> {
+pub(crate) fn fraction(x: f64, err: f64, max_q: i64) -> Option<(i64, i64)> {
     if abs(x) > 1e12 {
         return None;
     }

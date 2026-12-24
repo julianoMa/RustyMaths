@@ -8,6 +8,7 @@ use core::ptr::addr_of_mut;
 use crate::num::Num;
 
 mod formula;
+mod integral;
 
 pub const MAX_NODES: usize = 700;
 const MAX_DEPTH: usize = 16;
@@ -128,7 +129,7 @@ impl Product {
     }
 }
 
-fn gcd(mut a: u64, mut b: u64) -> u64 {
+pub(crate) fn gcd(mut a: u64, mut b: u64) -> u64 {
     while b != 0 {
         (a, b) = (b, a % b);
     }
@@ -173,6 +174,13 @@ impl Exprs {
             addr_of_mut!((*p).order_root).write(None);
             &mut *p
         }
+    }
+
+    /// Oublie les nœuds ajoutés depuis que le tableau en comptait `len`.
+    fn rollback(&mut self, len: usize) {
+        self.len = len;
+        self.full = false;
+        self.order_root = None;
     }
 
     pub fn is_full(&self) -> bool {

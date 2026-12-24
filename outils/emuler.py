@@ -51,7 +51,7 @@ KEYS |= dict(zip("789()456*/123+-0.,", [30, 31, 32, 33, 34, 36, 37, 38, 39, 40, 
 
 # Chaque calcul part d'une application neuve et la quitte avec Retour.
 SESSIONS = [
-    # Dérivées, exactes ou confiées à l'IA.
+    # Dérivées.
     "xp3-3x+1!!====",
     "xp9+xp8+xp7+xp6+xp5+xp4+xp3+xp2+x+1!!====",
     "((((((x+1)*x+2)*x+3)*x+4)*x+5)*x+6)*x!!====",
@@ -61,6 +61,11 @@ SESSIONS = [
     "3xp4-2x+1!>!====",
     "xp2-5x+6!v!====",
     "sx)/x!v>!0!====",
+    # Les mêmes, plus longues à calculer, puis une primitive confiée à l'IA.
+    "xp2*exp2x)*s3x)!>!====",
+    "tx)-1!v!====",
+    "xp3-x-1!v!====",
+    "xtx)!>!====",
     # Tableaux et courbes.
     "xp2-5x+6!vv!>>!>!V0,5!====",
     "xp3-3x+1!vv>!>>!<!====",
@@ -71,8 +76,8 @@ SESSIONS = [
     "xp9-xp7+3xp5-x+1!vv>!>>!=====",
 ]
 
-# Une primitive par l'IA, un tableau et sa courbe, puis la même avec 8 flèches.
-SPEEDS = ["x!>!====", "sx)+x!vv>!!=====", "sx)+x!vv>!!>>>><<<<====="]
+# Une primitive par l'IA, une autre et une équation sans elle, un tableau et sa courbe, puis la même avec 8 flèches.
+SPEEDS = ["xtx)!>!====", "xp2*exp2x)*s3x)!>!====", "tx)-1!v!====", "sx)+x!vv>!!=====", "sx)+x!vv>!!>>>><<<<====="]
 
 
 class Calculator:
