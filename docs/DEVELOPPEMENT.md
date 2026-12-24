@@ -17,12 +17,12 @@ directement un fichier `.nwa` : il suffit de le renommer pour le partager.
 `discard.ld` retire du fichier le débogage et le bitcode : l'application pèse
 moins de 2,5 Mo.
 
-GitHub compile aussi l'application à chaque pull request et à chaque changement de
-`stable` ou de `dev`. Dans l'onglet `Actions`, ouvrez la dernière exécution de `Compiler` et
-téléchargez `rustymaths.nwa` en bas de la page (il faut être connecté à GitHub).
+Publier une release sur GitHub lance les tests et la compilation, puis ajoute
+`rustymaths.nwa` aux fichiers de la release. C'est le seul build automatique.
 
-Publier une release lance aussi la compilation, et `rustymaths.nwa` est ajouté aux
-fichiers de la release.
+Pour compiler sans publier, ouvrez `Compiler` dans l'onglet `Actions`, cliquez sur
+`Run workflow` et choisissez la branche. `rustymaths.nwa` se télécharge ensuite en bas
+de la page de l'exécution (il faut être connecté à GitHub).
 
 ## Installer sur la calculatrice
 
