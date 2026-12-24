@@ -22,6 +22,7 @@ Tape une fonction, choisis une question, et RustyMaths te donne :
 - sa **dérivée**, une **primitive**, les solutions de **f(x) = 0** ou une **limite** ;
 - les solutions d'une **inéquation**, comme `x²-4 ≥ x`, sous forme d'intervalles ;
 - l'équation d'une **tangente**, tracée sur la courbe ;
+- le détail d'un calcul avec des **nombres complexes**, et toutes leurs écritures ;
 - son **tableau de signe** ou son **tableau de variation**, avec les valeurs ;
 - sa **courbe**, avec les points importants : tu peux zoomer et t'y déplacer ;
 - les **étapes du calcul**, avec les règles utilisées.
@@ -90,6 +91,11 @@ solutions, puis le tableau de signe qui les justifie.
 
 **Trouver une tangente.** Choisis `Tangente` et tape l'abscisse du point, comme `2` ou `π/4`.
 L'équation s'affiche avec le calcul, puis `EXE` trace la tangente en vert sur la courbe.
+
+**Calculer avec des nombres complexes.** Sur l'écran d'accueil, appuie sur la touche `i`, puis
+tape ton calcul, comme `(1+2i)(3-i)` ou `2exp(iπ/3)`. `EXE` donne les étapes, le conjugué, le
+module, l'argument et les formes algébrique, trigonométrique et exponentielle. Les équations
+du second degré donnent aussi leurs solutions complexes quand le discriminant est négatif.
 
 **Reprendre une fonction.** Sur le champ `f(x)`, la flèche `↑` ouvre l'historique des sept
 dernières fonctions étudiées.

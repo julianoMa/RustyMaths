@@ -23,7 +23,7 @@ pub enum Node {
     /// Fraction irréductible, de dénominateur positif.
     Rat(i64, i64),
     Pi,
-    /// La constante d'intégration : sa valeur est inconnue.
+    /// La constante d'intégration : sa valeur est inconnue. Dans un calcul complexe, i.
     Constant,
     X,
     Add(Id, Id),
@@ -272,17 +272,22 @@ impl Exprs {
     // --- Lecture ---
 
     pub fn parse(&mut self, text: &[u8]) -> Result<Id, SyntaxError> {
-        self.read(text, false)
+        self.read(text, Reading::Function)
     }
 
     /// Lit une réponse du modèle, où `C` est une constante et `k`, comme x, la
     /// variable.
     pub fn parse_answer(&mut self, text: &[u8]) -> Result<Id, SyntaxError> {
-        self.read(text, true)
+        self.read(text, Reading::Answer)
     }
 
-    fn read(&mut self, text: &[u8], answer: bool) -> Result<Id, SyntaxError> {
-        let mut parser = Parser { exprs: self, text, len: text.len(), depth: 0, answer };
+    /// Lit un calcul sans x, où `Node::Constant` est la lettre `i`.
+    pub fn parse_complex(&mut self, text: &[u8]) -> Result<Id, SyntaxError> {
+        self.read(text, Reading::Complex)
+    }
+
+    fn read(&mut self, text: &[u8], reading: Reading) -> Result<Id, SyntaxError> {
+        let mut parser = Parser { exprs: self, text, len: text.len(), depth: 0, reading };
         let id = parser.expression(0)?;
         match parser.peek() {
             None => Ok(id),
@@ -686,14 +691,23 @@ fn poly_mul(a: &Poly, b: &Poly) -> Option<Poly> {
     Some(out)
 }
 
+/// Ce qu'on lit, dont dépend le sens des lettres.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    Function,
+    /// Une réponse : `C` et `k` ont un sens.
+    Answer,
+    /// Un nombre complexe.
+    Complex,
+}
+
 struct Parser<'a> {
     exprs: &'a mut Exprs,
     text: &'a [u8],
     /// Longueur du texte entier.
     len: usize,
     depth: usize,
-    /// Le texte est une réponse : `C` et `k` ont un sens.
-    answer: bool,
+    reading: Reading,
 }
 
 impl Parser<'_> {
@@ -807,15 +821,23 @@ impl Parser<'_> {
                     Err(self.unexpected())
                 };
             }
-            Some(b'C') if self.answer => {
+            Some(b'C') if self.reading == Reading::Answer => {
                 self.eat(b"C");
                 return Ok(self.exprs.insert(Node::Constant));
             }
-            Some(b'k') if self.answer => {
+            Some(b'k') if self.reading == Reading::Answer => {
                 self.eat(b"k");
                 return Ok(self.exprs.insert(Node::X));
             }
             _ => {}
+        }
+        if self.reading == Reading::Complex {
+            if self.eat(b"i") {
+                return Ok(self.exprs.insert(Node::Constant));
+            }
+            if self.peek() == Some(b'x') {
+                return Err(self.error(Why::Letter));
+            }
         }
         if self.eat(b"x") {
             return Ok(self.exprs.insert(Node::X));

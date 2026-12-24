@@ -18,6 +18,8 @@ struct Found {
     len: usize,
     /// Les solutions se répètent : `items` n'en contient que quelques-unes.
     periodic: bool,
+    /// Équation du second degré : elle a toujours des solutions complexes.
+    quadratic: bool,
 }
 
 /// Ce que donne `coef * g(u) + constante = 0`.
@@ -87,7 +89,8 @@ fn operand(r: Rat) -> Number {
 impl Workspace {
     #[inline(never)]
     pub(super) fn explain_solutions(&mut self, f: Id, answer: &[u8]) -> Option<()> {
-        let mut found = Found { items: [0.0; MAX_FOUND], len: 0, periodic: false };
+        let quadratic = self.exact_poly(f).is_some_and(|poly| degree(&poly) == 2);
+        let mut found = Found { items: [0.0; MAX_FOUND], len: 0, periodic: false, quadratic };
         self.explain_zeros(f, &mut found, 0)?;
 
         // Une étape peut donner une solution où f n'est pas définie.
@@ -106,7 +109,12 @@ impl Workspace {
             self.steps.plain("À exclure, car f n'y est pas définie :", &[b"x=", text.as_bytes()]);
         }
         if answer == NONE {
-            self.steps.result("Aucune solution", &[]);
+            let real = !self.complex_roots.is_empty();
+            self.steps.result(if real { "Aucune solution réelle" } else { "Aucune solution" }, &[]);
+            if real {
+                let roots = self.complex_roots.as_bytes();
+                self.steps.result("Dans les complexes : x =", &[roots]);
+            }
             return (len == 0).then_some(());
         }
         let count = answer.split(|&c| c == b',').count();
@@ -265,6 +273,9 @@ impl Workspace {
                 zero
             } else if n == 2 {
                 let roots = self.explain_quadratic(poly, b"x")?;
+                if roots[0].is_none() && found.quadratic {
+                    self.explain_complex_roots(poly)?;
+                }
                 return roots.into_iter().flatten().try_for_each(|x| found.push(x.value()));
             } else {
                 let mut trials = (1..=MAX_TRIAL).flat_map(|r| [(r, 1), (-r, 1)]);
@@ -310,7 +321,11 @@ impl Workspace {
         }
         let power = write_rational((n as i64, 1));
         self.steps.plain("On isole :", &[b"x^", power.as_bytes(), b"=", right.as_bytes()]);
-        self.explain_root(value, n, found)
+        self.explain_root(value, n, found)?;
+        if n == 2 && value.0 < 0 && found.quadratic {
+            self.explain_complex_roots(poly)?;
+        }
+        Some(())
     }
 
     /// `x^n = value`

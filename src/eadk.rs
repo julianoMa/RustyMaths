@@ -50,6 +50,7 @@ pub enum Key {
     Exp = 18,
     Ln = 19,
     Log = 20,
+    Imaginary = 21,
     Comma = 22,
     Power = 23,
     Sine = 24,

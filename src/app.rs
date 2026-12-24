@@ -46,6 +46,7 @@ enum Field {
     Point,
     Interval,
     Right,
+    Complex,
 }
 
 struct Tile {
@@ -74,6 +75,10 @@ enum Screen {
     History(usize),
     /// Saisie du point, de l'intervalle d'étude ou du second membre.
     Detail,
+    /// Saisie d'un calcul avec i, et ce qui empêche de le faire.
+    Complex(&'static str),
+    /// Ses étapes et ses écritures, à partir de la ligne donnée.
+    Forms(usize),
     Computing,
     /// Sans verdict quand l'IA n'a pas pu répondre.
     Answer(Text<168>, Option<Verdict>),
@@ -117,6 +122,7 @@ pub struct App<'a> {
     /// Signe et second membre d'une inéquation ; vide, il vaut 0.
     relation: usize,
     right: Input<32>,
+    complex: Input<64>,
 }
 
 impl<'a> App<'a> {
@@ -137,6 +143,7 @@ impl<'a> App<'a> {
             interval: Input::default(),
             relation: 0,
             right: Input::default(),
+            complex: Input::default(),
         }
     }
 
@@ -234,6 +241,16 @@ impl<'a> App<'a> {
             Screen::Home => self.handle_home(pressed, enter),
             Screen::History(row) => self.handle_history(row, pressed, enter),
             Screen::Detail => self.handle_detail(pressed, enter),
+            Screen::Complex(_) => self.handle_complex(pressed, enter),
+            Screen::Forms(top) => {
+                if enter || pressed.contains(Key::Back) {
+                    self.screen = Screen::Complex("");
+                } else if let Some(top) = self.scroll(top, pressed) {
+                    self.screen = Screen::Forms(top);
+                } else {
+                    self.handle_complex(pressed, false);
+                }
+            }
             Screen::Computing => {}
             Screen::Answer(answer, verdict) if enter && has_steps => {
                 self.screen = Screen::Steps(0, answer, verdict);
@@ -265,6 +282,7 @@ impl<'a> App<'a> {
                 self.choosing &= field != Field::Function;
                 self.screen = match field {
                     Field::Function => Screen::Home,
+                    Field::Complex => Screen::Complex(""),
                     _ => Screen::Detail,
                 };
                 if !enter && !pressed.contains(Key::Back) {
@@ -292,6 +310,10 @@ impl<'a> App<'a> {
     }
 
     fn handle_home(&mut self, pressed: Keys, enter: bool) {
+        if pressed.contains(Key::Imaginary) {
+            self.open_complex();
+            return;
+        }
         if !self.choosing {
             if enter || pressed.contains(Key::Down) {
                 self.choosing = !self.expr.is_empty();
@@ -324,6 +346,41 @@ impl<'a> App<'a> {
             self.tile |= 1;
         } else {
             self.type_in(pressed);
+        }
+    }
+
+    /// Un calcul commencé dans le champ f(x), sans x, continue avec i.
+    fn open_complex(&mut self) {
+        let expr = self.expr.as_bytes();
+        let has_x = (0..expr.len()).any(|i| expr[i] == b'x' && !expr[..i].ends_with(b"e"));
+        if !expr.is_empty() && !has_x {
+            self.complex.set(expr);
+            self.complex.insert(b"i");
+            self.expr.clear();
+        } else if self.complex.is_empty() {
+            self.complex.insert(b"i");
+        }
+        self.choosing = false;
+        self.screen = Screen::Complex("");
+    }
+
+    fn handle_complex(&mut self, pressed: Keys, enter: bool) {
+        if enter {
+            if !self.complex.is_empty() {
+                self.compute_complex();
+            }
+            return;
+        }
+        self.screen = Screen::Complex("");
+        if !pressed.contains(Key::Back) {
+            edit(&mut self.complex, pressed);
+            if pressed.contains(Key::Imaginary) {
+                self.complex.insert(b"i");
+            }
+        } else if self.complex.is_empty() {
+            self.screen = Screen::Home;
+        } else {
+            self.complex.clear();
         }
     }
 
@@ -495,6 +552,20 @@ impl<'a> App<'a> {
         Some(Screen::Mistake(field, message))
     }
 
+    fn compute_complex(&mut self) {
+        let work = self.memory.new_workspace();
+        if let Some(Mistake { at, message }) = work.complex_mistake(self.complex.as_bytes()) {
+            self.complex.move_to(at);
+            self.screen = Screen::Mistake(Field::Complex, message);
+            return;
+        }
+        let work = self.memory.new_workspace();
+        self.screen = match work.complex(self.complex.as_bytes()) {
+            Ok(()) => Screen::Forms(0),
+            Err(error) => Screen::Complex(error.message()),
+        };
+    }
+
     fn compute(&mut self) {
         if let Some(screen) = self.find_mistake() {
             self.screen = screen;
@@ -601,7 +672,8 @@ impl<'a> App<'a> {
             }
         }
         // Le tableau et la courbe couvrent eux-mêmes tout l'écran.
-        let scrolled = matches!(self.screen, Screen::Steps(..) | Screen::Report(_));
+        let scrolled =
+            matches!(self.screen, Screen::Steps(..) | Screen::Report(_) | Screen::Forms(_));
         if scrolled || changed && !matches!(self.screen, Screen::Table(_) | Screen::Curve(_)) {
             ui::clear();
         }
@@ -612,6 +684,7 @@ impl<'a> App<'a> {
             Screen::Curve(_) => "Courbe",
             Screen::Steps(..) => "Étapes",
             Screen::Mistake(..) => "À corriger",
+            Screen::Complex(_) | Screen::Forms(_) => "Complexes",
             _ => name,
         });
 
@@ -621,6 +694,7 @@ impl<'a> App<'a> {
             Screen::Home => self.draw_home(),
             &Screen::History(row) => self.draw_history(row),
             Screen::Detail => self.draw_detail(),
+            Screen::Complex(message) => self.draw_complex(message),
             Screen::Computing => {
                 ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
                 small("Calcul en cours...", 97, 112, MUTED, BACKGROUND);
@@ -646,6 +720,11 @@ impl<'a> App<'a> {
                 };
                 if let Some(work) = self.memory.workspace() {
                     steps_view::draw(work, top, enter, var);
+                }
+            }
+            &Screen::Forms(top) => {
+                if let Some(work) = self.memory.workspace() {
+                    steps_view::draw(work, top, "", "Retour : calcul");
                 }
             }
             &Screen::Mistake(field, message) => self.draw_mistake(field, message),
@@ -693,6 +772,7 @@ impl<'a> App<'a> {
         }
         ui::field(&self.expr, 41, !self.choosing);
         small("Que veux-tu savoir ?", 10, 84, MUTED, BACKGROUND);
+        small_right("i : complexes", ui::WIDTH - 10, 84, MUTED, BACKGROUND);
         for (i, tile) in TILES.iter().enumerate() {
             let selected = self.choosing && i == self.tile;
             let (x, y) = (8 + i as i32 % 2 * 154, 102 + i as i32 / 2 * 30);
@@ -757,6 +837,31 @@ impl<'a> App<'a> {
         ui::help("EXE : calculer", "", "Retour : annuler");
     }
 
+    /// Sous le champ, un mode d'emploi ou ce qui empêche le calcul.
+    fn draw_complex(&self, message: &str) {
+        small("z =", 10, 25, MUTED, BACKGROUND);
+        ui::field(&self.complex, 41, true);
+        if message.is_empty() {
+            rect(8, 92, ui::WIDTH - 16, 30, BACKGROUND);
+            small("Exemples : (1+2i)(3-i)", 10, 92, MUTED, BACKGROUND);
+        } else {
+            rect(8, 92, ui::WIDTH - 16, 30, ui::DOWN_TINT);
+            rect(8, 92, 4, 30, ui::DOWN);
+            small(message, 18, 100, TEXT, ui::DOWN_TINT);
+        }
+        let lines = [
+            "On obtient le calcul détaillé,",
+            "le conjugué, le module, l'argument",
+            "et les formes algébrique,",
+            "trigonométrique et exponentielle.",
+        ];
+        for (i, line) in lines.into_iter().enumerate() {
+            small(line, 10, 134 + 18 * i as i32, MUTED, BACKGROUND);
+        }
+        let back = if self.complex.is_empty() { "Retour : fermer" } else { "Retour : effacer" };
+        ui::help("EXE : calculer", "", back);
+    }
+
     /// Le champ, une flèche sous la faute, puis l'explication.
     fn draw_mistake(&self, field: Field, message: &str) {
         let label = match field {
@@ -764,6 +869,7 @@ impl<'a> App<'a> {
             Field::Point => self.point_label(),
             Field::Interval => "Bornes de l'intervalle, a,b",
             Field::Right => "Second membre",
+            Field::Complex => "z =",
         };
         small(label, 10, 25, MUTED, BACKGROUND);
         const TOP: i32 = 41;
@@ -772,6 +878,7 @@ impl<'a> App<'a> {
             Field::Point => ui::field(&self.point, TOP, true),
             Field::Interval => ui::field(&self.interval, TOP, true),
             Field::Right => ui::field(&self.right, TOP, true),
+            Field::Complex => ui::field(&self.complex, TOP, true),
         };
         ui::arrow(x, 98, x, 80, 7, ui::DOWN);
         rect(8, 104, ui::WIDTH - 16, 30, ui::DOWN_TINT);
@@ -829,6 +936,11 @@ impl<'a> App<'a> {
             small("Trop long pour ma mémoire", 16, 90, TEXT, PANEL);
         } else {
             ui::paragraph(answer, 86, 168, PANEL);
+        }
+        let Some(work) = self.memory.current() else { return };
+        if task == Task::Solve && !work.complex_roots.is_empty() {
+            small("Dans les complexes, x =", 16, 112, MUTED, PANEL);
+            ui::paragraph(work.complex_roots.as_bytes(), 130, 170, PANEL);
         }
     }
 

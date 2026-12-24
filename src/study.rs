@@ -10,6 +10,7 @@ use core::ptr::addr_of_mut;
 use crate::expr::{Exprs, Id, Node, Poly, MAX_DEGREE};
 use crate::label::{snap, Label};
 use crate::num::{abs, Num};
+use crate::text::Text;
 
 mod check;
 mod exact;
@@ -42,6 +43,10 @@ pub enum Error {
     Outside,
     /// f n'y est pas dérivable.
     Corner,
+    /// Division par zéro.
+    Zero,
+    /// Calcul sans résultat, comme la racine d'un négatif.
+    Domain,
 }
 
 impl Error {
@@ -56,6 +61,8 @@ impl Error {
             Error::Unsure => "Je n'arrive pas à étudier cette fonction",
             Error::Outside => "f n'est pas définie en ce point",
             Error::Corner => "Pas de tangente : f n'est pas dérivable",
+            Error::Zero => "On ne peut pas diviser par zéro",
+            Error::Domain => "√, ln, sin... : seulement sur un réel",
         }
     }
 }
@@ -160,6 +167,9 @@ pub struct Workspace {
     pub traces: [Trace; 2],
     /// Pour trier les ordonnées, trop nombreuses pour la pile.
     pub sorted: Curve,
+    /// Solutions complexes de la dernière équation du second degré, si elle n'en a pas
+    /// de réelle.
+    pub complex_roots: Text<120>,
     /// La dernière tangente.
     pub line: Option<Tangent>,
     /// Les étapes de la dernière réponse.
@@ -254,6 +264,7 @@ impl Workspace {
                 addr_of_mut!((*trace).first).write(None);
             }
             addr_of_mut!((*p).sorted).write_bytes(0, 1);
+            addr_of_mut!((*p).complex_roots).write(Text::new());
             addr_of_mut!((*p).line).write(None);
             Steps::init(addr_of_mut!((*p).steps));
             &mut *p

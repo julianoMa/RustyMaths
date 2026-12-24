@@ -51,6 +51,12 @@ impl Memory {
         Workspace::init(unsafe { &mut self.slot.workspace })
     }
 
+    /// La dernière étude, seulement pour la lire.
+    pub fn current(&self) -> Option<&Workspace> {
+        // SAFETY: comme pour `workspace`.
+        self.holds_workspace.then(|| unsafe { (*self.slot.workspace).assume_init_ref() })
+    }
+
     /// La dernière étude, si elle est toujours en mémoire.
     pub fn workspace(&mut self) -> Option<&mut Workspace> {
         // SAFETY: d'après `holds_workspace`, `new_workspace` a rempli `slot`.

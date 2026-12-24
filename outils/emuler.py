@@ -49,7 +49,7 @@ PUSH_RECT, VBLANK, SCAN, SLEEP = 0x14, 0x15, 0x22, 0x31
 
 # `!` est EXE, `o` OK, `T` la boîte à outils, `=` Retour, `p` la puissance, `P` pi, `V` Var ; `e l s c t r` écrivent
 # exp( ln( sin( cos( tan( sqrt(.
-KEYS = dict(zip("<^v>oT=!xVelpsctPr", [0, 1, 2, 3, 4, 16, 5, 52, 14, 15, 18, 19, 23, 24, 25, 26, 27, 28]))
+KEYS = dict(zip("i<^v>oT=!xVelpsctPr", [21, 0, 1, 2, 3, 4, 16, 5, 52, 14, 15, 18, 19, 23, 24, 25, 26, 27, 28]))
 KEYS |= dict(zip("789()456*/123+-0.,", [30, 31, 32, 33, 34, 36, 37, 38, 39, 40, 42, 43, 44, 45, 46, 48, 49, 22]))
 
 # Chaque calcul part d'une application neuve et la quitte avec Retour.
@@ -93,6 +93,11 @@ SESSIONS = [
     "sx)*e-x)!vvv>!P/4!vvvv!<<<o>o--======",
     "r(xp2+1)/x)!vvv>!1!!=V-2!!===",
     "rx)!vvv>!0!!=====",
+    # Nombres complexes.
+    "(1+2i)(3-i)!vvvvvvvv^====",
+    "((1+r3)i)/(1-i))p5+e2iP/3)!vvvvvvvvvvvvvvvvvvvv====",
+    "i/(i-i)!<x!!===",
+    "xp2+x+1!v!!vvvvvvvv=====",
     # Fautes de saisie, corrigées aussitôt.
     "x+*2!!T3!!====",
     "xp2-1!vv!V3,1!!T====",
