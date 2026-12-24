@@ -19,17 +19,21 @@ Tape une fonction, choisis une question, et RustyMaths te donne :
 
 - sa **dérivée**, une **primitive**, les solutions de **f(x) = 0** ou une **limite** ;
 - son **tableau de signe** ou son **tableau de variation**, avec les valeurs ;
-- sa **courbe**, avec les points importants, un zoom et un curseur libre.
+- sa **courbe**, avec les points importants : tu peux zoomer et t'y déplacer ;
+- les **étapes du calcul**, avec les règles utilisées.
 
-Les fractions et les racines sont écrites comme sur papier, et il y a un **thème sombre**.
+Les fractions et les racines sont écrites comme sur papier. Tu peux aussi retrouver tes
+dernières fonctions dans l'**historique** et passer au **thème sombre**.
 
-| Choisir une question | Tableau de variation |
+| Choisir une question | Dérivée |
 | :---: | :---: |
-| ![Écran d'accueil avec la grille de questions](docs/accueil.png) | ![Tableau de variation de x³-3x+1](docs/variations.png) |
-| **Courbe** | **Tableau de signe** |
-| ![Courbe de x³-3x+1](docs/courbe.png) | ![Tableau de signe de x²-5x+6](docs/signe.png) |
-| **Dérivée** | **Thème sombre** |
-| ![Dérivée de x²/(x²+1), écrite comme sur papier](docs/fraction.png) | ![Courbe de x/(x²+1) en thème sombre](docs/sombre.png) |
+| ![Écran d'accueil avec la grille de questions](docs/accueil.png) | ![Dérivée de x²/(x²+1), écrite comme sur papier](docs/fraction.png) |
+| **Étapes du calcul** | **Tableau de variation** |
+| ![Étapes de la dérivée de x²·sin(x), avec la règle du produit](docs/etapes.png) | ![Tableau de variation de x³-3x+1](docs/variations.png) |
+| **Tableau de signe** | **Courbe** |
+| ![Tableau de signe de x²-x-1, avec ses zéros exacts](docs/signe.png) | ![Courbe de x³-3x+1, agrandie, avec le curseur libre](docs/courbe.png) |
+| **Historique** | **Thème sombre** |
+| ![Historique des dernières fonctions](docs/historique.png) | ![Courbe de x/(x²+1) en thème sombre](docs/sombre.png) |
 
 ## Installation
 
@@ -67,13 +71,21 @@ RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est p
 
 1. Tape ta fonction, par exemple `x^3-3x+1`, puis appuie sur `EXE`.
 2. Choisis une question avec les flèches, puis appuie sur `EXE`.
-3. Sous une dérivée, une primitive, une équation ou une limite, appuie encore sur `EXE`
-   pour voir les **étapes du calcul**, quand il y a une méthode claire à montrer.
-4. Appuie sur `Retour` pour revenir en arrière, et pour quitter quand le champ est vide.
+3. Appuie sur `Retour` pour revenir en arrière.
 
-Sur le champ `f(x)`, la flèche `↑` ouvre l'**historique** des sept dernières fonctions.
-Partout, la touche boîte à outils passe du thème clair au **thème sombre**. L'historique et
-le thème reviennent à zéro quand on quitte l'application.
+**Voir les étapes.** Sous une dérivée, une primitive, une équation ou une limite, appuie
+encore sur `EXE`. Les flèches `↑` et `↓` font défiler les étapes. Si `EXE : étapes` ne
+s'affiche pas en bas de l'écran, l'application n'a pas de méthode claire à montrer.
+
+**Reprendre une fonction.** Sur le champ `f(x)`, la flèche `↑` ouvre l'historique des sept
+dernières fonctions étudiées.
+
+**Changer de thème.** La touche boîte à outils passe du thème clair au thème sombre, sur
+tous les écrans.
+
+**Quitter.** Sur le champ `f(x)`, appuie sur `Retour` pour l'effacer, puis encore sur
+`Retour` pour sortir aussitôt. C'est plus rapide que la touche `Home`, et c'est la façon
+recommandée. L'historique et le thème reviennent à zéro quand on quitte l'application.
 
 | Touche | Dans un tableau ou sur une courbe |
 | --- | --- |
@@ -86,7 +98,7 @@ le thème reviennent à zéro quand on quitte l'application.
 | `+` `-` | Zoomer et dézoomer autour du point |
 | `OK` | Passer au curseur libre, puis revenir aux points du tableau |
 | `←` `→` | Déplacer le curseur libre, de plus en plus vite si on reste appuyé |
-| `↑` `↓` | Monter et descendre |
+| `↑` `↓` | Déplacer la vue vers le haut ou vers le bas |
 | `Retour` | Retrouver la vue de départ |
 
 <details>
@@ -109,9 +121,9 @@ le thème reviennent à zéro quand on quitte l'application.
 ## Peut-on se fier aux réponses ?
 
 - **Dérivée, primitive, équation et limite** sont calculées sans l'IA quand l'application
-  sait le faire, ce qui est presque toujours le cas. Sinon, l'IA répond, et comme elle
-  **se trompe parfois**, l'application vérifie. Un message sous la réponse dit ce qu'il en
-  est :
+  sait le faire, ce qui est le cas des questions courantes. Sinon, l'IA répond. Elle a
+  réussi 585 des 600 questions de notre test, mais elle **se trompe parfois** : l'application
+  vérifie donc sa réponse. Un message sous le résultat dit ce qu'il en est :
 
   | Message | Ce que ça veut dire |
   | --- | --- |
@@ -124,6 +136,7 @@ le thème reviennent à zéro quand on quitte l'application.
 
   Ces calculs s'appuient sur des valeurs approchées : c'est très fiable, mais ce n'est pas une
   démonstration.
+- **Les étapes** viennent toujours du calcul, jamais de l'IA.
 - **Les tableaux et la courbe** sont calculés sans l'IA. Ils sont plus fiables, mais
   deux zéros très proches peuvent échapper à la recherche quand la fonction n'est pas
   un polynôme.
