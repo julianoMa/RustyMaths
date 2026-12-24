@@ -16,9 +16,12 @@ use crate::query::Task;
 use crate::text::Text;
 
 mod derive;
+mod inequality;
 mod limit;
 mod primitive;
 mod solve;
+
+pub use inequality::Relation;
 
 const MAX_LINES: usize = 90;
 const MAX_TEXT: usize = 4000;

@@ -6,7 +6,7 @@ use rustymaths::memory::Memory;
 use rustymaths::model::Model;
 use rustymaths::pretty::SMALL;
 use rustymaths::query::{self, Task};
-use rustymaths::study::{Error, Kind, Mark, Verdict};
+use rustymaths::study::{Error, Kind, Mark, Relation, Verdict};
 use rustymaths::text::Text;
 
 use crate::curve_view::{self, View};
@@ -34,6 +34,7 @@ static INPUT_KEYS: [(Key, &str); 31] = [
 enum Question {
     Ask(Task),
     Study(Kind),
+    Inequality,
 }
 
 struct Tile {
@@ -44,13 +45,14 @@ struct Tile {
 }
 
 /// Grille de deux colonnes, ligne par ligne.
-static TILES: [Tile; 6] = [
+static TILES: [Tile; 7] = [
     Tile { question: Question::Ask(Task::Derive), name: "Dérivée", hint: "f'(x)" },
     Tile { question: Question::Ask(Task::Primitive), name: "Primitive", hint: "∫f(x)" },
     Tile { question: Question::Ask(Task::Solve), name: "Équation", hint: "f(x)=0" },
     Tile { question: Question::Ask(Task::Limit), name: "Limite", hint: "x→a" },
     Tile { question: Question::Study(Kind::Sign), name: "Signe", hint: "+ 0 -" },
     Tile { question: Question::Study(Kind::Variation), name: "Variations", hint: "" },
+    Tile { question: Question::Inequality, name: "Inéquation", hint: "f(x)<k" },
 ];
 
 enum Screen {
@@ -58,13 +60,15 @@ enum Screen {
     Home,
     /// Dernières fonctions, et celle qui est choisie.
     History(usize),
-    /// Saisie du point de la limite ou de l'intervalle d'étude.
+    /// Saisie du point, de l'intervalle d'étude ou du second membre.
     Detail,
     Computing,
     /// Sans verdict quand l'IA n'a pas pu répondre.
     Answer(Text<168>, Option<Verdict>),
     /// Étapes de la réponse, à partir de la ligne donnée. Elles sont dans `memory`.
     Steps(usize, Text<168>, Option<Verdict>),
+    /// Réponse et méthode sur le même écran, à partir de la ligne donnée.
+    Report(usize),
     Error(&'static str),
     /// L'étude est dans `memory` ; on retient la colonne choisie.
     Table(usize),
@@ -96,6 +100,9 @@ pub struct App<'a> {
     expr: Input<64>,
     point: Input<16>,
     interval: Input<24>,
+    /// Signe et second membre d'une inéquation ; vide, il vaut 0.
+    relation: usize,
+    right: Input<32>,
 }
 
 impl<'a> App<'a> {
@@ -114,6 +121,8 @@ impl<'a> App<'a> {
             expr: Input::default(),
             point: Input::default(),
             interval: Input::default(),
+            relation: 0,
+            right: Input::default(),
         }
     }
 
@@ -171,9 +180,14 @@ impl<'a> App<'a> {
         TILES[self.tile].question
     }
 
-    /// La question a-t-elle un point ou un intervalle ?
+    /// La question a-t-elle un point, un intervalle ou un second membre ?
     fn has_detail(&self) -> bool {
-        matches!(self.question(), Question::Ask(Task::Limit) | Question::Study(_))
+        self.asks_first() || matches!(self.question(), Question::Study(_))
+    }
+
+    /// Faut-il le demander avant de calculer ?
+    fn asks_first(&self) -> bool {
+        matches!(self.question(), Question::Ask(Task::Limit) | Question::Inequality)
     }
 
     // --- Clavier ---
@@ -190,32 +204,27 @@ impl<'a> App<'a> {
         match self.screen {
             Screen::Home => self.handle_home(pressed, enter),
             Screen::History(row) => self.handle_history(row, pressed, enter),
-            Screen::Detail => {
-                if enter {
-                    // Une limite a besoin d'un point.
-                    if self.question() != Question::Ask(Task::Limit) || !self.point.is_empty() {
-                        self.compute();
-                    }
-                } else if pressed.contains(Key::Back) {
-                    self.screen = Screen::Home;
-                } else if matches!(self.question(), Question::Study(_)) {
-                    edit(&mut self.interval, pressed);
-                } else {
-                    edit(&mut self.point, pressed);
-                }
-            }
+            Screen::Detail => self.handle_detail(pressed, enter),
             Screen::Computing => {}
             Screen::Answer(answer, verdict) if enter && has_steps => {
                 self.screen = Screen::Steps(0, answer, verdict);
             }
             Screen::Steps(top, answer, verdict) => {
-                let more = self.memory.workspace().is_some_and(|w| steps_view::overflows(w, top));
                 if enter || pressed.contains(Key::Back) {
                     self.screen = Screen::Answer(answer, verdict);
-                } else if pressed.contains(Key::Up) {
-                    self.screen = Screen::Steps(top.saturating_sub(1), answer, verdict);
-                } else if pressed.contains(Key::Down) {
-                    self.screen = Screen::Steps(top + more as usize, answer, verdict);
+                } else if let Some(top) = self.scroll(top, pressed) {
+                    self.screen = Screen::Steps(top, answer, verdict);
+                } else {
+                    self.leave(pressed);
+                }
+            }
+            Screen::Report(top) => {
+                if enter {
+                    self.open_table();
+                } else if pressed.contains(Key::Back) {
+                    self.screen = Screen::Home;
+                } else if let Some(top) = self.scroll(top, pressed) {
+                    self.screen = Screen::Report(top);
                 } else {
                     self.leave(pressed);
                 }
@@ -230,7 +239,10 @@ impl<'a> App<'a> {
             Screen::Table(column) => match self.browse(column, pressed) {
                 Some(column) => self.screen = Screen::Table(column),
                 None if enter => self.open_curve(column),
-                None if pressed.contains(Key::Back) => self.screen = Screen::Home,
+                None if pressed.contains(Key::Back) => {
+                    let report = self.question() == Question::Inequality;
+                    self.screen = if report { Screen::Report(0) } else { Screen::Home };
+                }
                 None => self.leave(pressed),
             },
             Screen::Curve(column) => self.handle_curve(column, pressed),
@@ -253,7 +265,7 @@ impl<'a> App<'a> {
             return;
         }
         if enter {
-            if self.question() == Question::Ask(Task::Limit) {
+            if self.asks_first() {
                 self.screen = Screen::Detail;
             } else {
                 self.compute();
@@ -267,9 +279,46 @@ impl<'a> App<'a> {
         } else if pressed.contains(Key::Left) {
             self.tile -= self.tile % 2;
         } else if pressed.contains(Key::Right) {
-            self.tile |= 1;
+            self.tile = (self.tile | 1).min(TILES.len() - 1);
         } else {
             self.type_in(pressed);
+        }
+    }
+
+    fn handle_detail(&mut self, pressed: Keys, enter: bool) {
+        let question = self.question();
+        if enter {
+            // Une limite a besoin d'un point.
+            if question != Question::Ask(Task::Limit) || !self.point.is_empty() {
+                self.compute();
+            }
+        } else if pressed.contains(Key::Back) {
+            self.screen = Screen::Home;
+        } else if question == Question::Inequality {
+            let count = Relation::ALL.len();
+            if pressed.contains(Key::Down) {
+                self.relation = (self.relation + 1) % count;
+            } else if pressed.contains(Key::Up) {
+                self.relation = (self.relation + count - 1) % count;
+            } else {
+                edit(&mut self.right, pressed);
+            }
+        } else if matches!(question, Question::Study(_)) {
+            edit(&mut self.interval, pressed);
+        } else {
+            edit(&mut self.point, pressed);
+        }
+    }
+
+    /// Première ligne à montrer après l'appui sur une flèche.
+    fn scroll(&mut self, top: usize, pressed: Keys) -> Option<usize> {
+        if pressed.contains(Key::Up) {
+            Some(top.saturating_sub(1))
+        } else if pressed.contains(Key::Down) {
+            let more = self.memory.workspace().is_some_and(|w| steps_view::overflows(w, top));
+            Some(top + more as usize)
+        } else {
+            None
         }
     }
 
@@ -305,6 +354,15 @@ impl<'a> App<'a> {
             self.screen = Screen::Home;
             self.choosing = false;
             edit(&mut self.expr, pressed);
+        }
+    }
+
+    /// Ouvre le tableau sur sa première colonne remarquable.
+    fn open_table(&mut self) {
+        if let Some(work) = self.memory.workspace() {
+            let mut columns = work.table().columns().iter();
+            let first = columns.position(|c| c.mark != Mark::Plain).unwrap_or(0);
+            self.screen = Screen::Table(first);
         }
     }
 
@@ -373,9 +431,17 @@ impl<'a> App<'a> {
                 let work = self.memory.new_workspace();
                 match work.study(kind, self.expr.as_bytes(), self.interval.as_bytes()) {
                     Ok(()) => {
-                        let mut columns = work.table().columns().iter();
-                        Screen::Table(columns.position(|c| c.mark != Mark::Plain).unwrap_or(0))
+                        self.open_table();
+                        return;
                     }
+                    Err(error) => Screen::Error(error.message()),
+                }
+            }
+            Question::Inequality => {
+                let work = self.memory.new_workspace();
+                let relation = Relation::ALL[self.relation];
+                match work.inequality(self.expr.as_bytes(), relation, self.right.as_bytes()) {
+                    Ok(()) => Screen::Report(0),
                     Err(error) => Screen::Error(error.message()),
                 }
             }
@@ -444,7 +510,7 @@ impl<'a> App<'a> {
             }
         }
         // Le tableau et la courbe couvrent eux-mêmes tout l'écran.
-        let scrolled = matches!(self.screen, Screen::Steps(..));
+        let scrolled = matches!(self.screen, Screen::Steps(..) | Screen::Report(_));
         if scrolled || changed && !matches!(self.screen, Screen::Table(_) | Screen::Curve(_)) {
             ui::clear();
         }
@@ -478,7 +544,12 @@ impl<'a> App<'a> {
             }
             &Screen::Steps(top, ..) => {
                 if let Some(work) = self.memory.workspace() {
-                    steps_view::draw(work, top);
+                    steps_view::draw(work, top, "", "Retour : réponse");
+                }
+            }
+            &Screen::Report(top) => {
+                if let Some(work) = self.memory.workspace() {
+                    steps_view::draw(work, top, "EXE : tableau", "Var : modifier");
                 }
             }
             Screen::Error(message) => {
@@ -491,7 +562,11 @@ impl<'a> App<'a> {
                 if let Some(work) = self.memory.workspace() {
                     table_view::draw(work, expr, self.interval.as_bytes(), column);
                 }
-                ui::help("<> : colonne", "EXE : courbe", "Var : bornes");
+                let right = match self.question() {
+                    Question::Inequality => "Retour : solutions",
+                    _ => "Var : bornes",
+                };
+                ui::help("<> : colonne", "EXE : courbe", right);
             }
             &Screen::Curve(column) => {
                 if let Some(work) = self.memory.workspace() {
@@ -519,19 +594,19 @@ impl<'a> App<'a> {
         small("Que veux-tu savoir ?", 10, 84, MUTED, BACKGROUND);
         for (i, tile) in TILES.iter().enumerate() {
             let selected = self.choosing && i == self.tile;
-            let (x, y) = (8 + i as i32 % 2 * 154, 103 + i as i32 / 2 * 38);
+            let (x, y) = (8 + i as i32 % 2 * 154, 102 + i as i32 / 2 * 30);
             let bg = if selected { SELECTED } else { PANEL };
             let hint = if selected { ui::ACCENT } else { MUTED };
-            rect(x, y, 150, 34, bg);
-            frame(x, y, 150, 34, if selected { ui::ACCENT } else { ui::LINE });
+            rect(x, y, 150, 27, bg);
+            frame(x, y, 150, 27, if selected { ui::ACCENT } else { ui::LINE });
             if selected {
-                frame(x + 1, y + 1, 148, 32, ui::ACCENT);
+                frame(x + 1, y + 1, 148, 25, ui::ACCENT);
             }
-            small(tile.name, x + 8, y + 10, TEXT, bg);
-            small_right(tile.hint, x + 142, y + 10, hint, bg);
+            small(tile.name, x + 8, y + 6, TEXT, bg);
+            small_right(tile.hint, x + 142, y + 6, hint, bg);
             if tile.question == Question::Study(Kind::Variation) {
-                ui::arrow(x + 112, y + 21, x + 122, y + 11, 5, hint);
-                ui::arrow(x + 128, y + 11, x + 138, y + 21, 5, hint);
+                ui::arrow(x + 112, y + 17, x + 122, y + 7, 5, hint);
+                ui::arrow(x + 128, y + 7, x + 138, y + 17, 5, hint);
             }
         }
         if self.choosing {
@@ -562,6 +637,10 @@ impl<'a> App<'a> {
 
     fn draw_detail(&self) {
         ui::formula("f(x)=", self.expr.as_bytes(), ui::TOP + 1, 55, ui::WIDTH - 8);
+        if self.question() == Question::Inequality {
+            self.draw_inequality();
+            return;
+        }
         if matches!(self.question(), Question::Study(_)) {
             small("Bornes de l'intervalle, a,b", 10, 58, MUTED, BACKGROUND);
             ui::field(&self.interval, 76, true);
@@ -573,6 +652,29 @@ impl<'a> App<'a> {
         }
         small("La touche Var écrit ∞.", 10, 120, MUTED, BACKGROUND);
         ui::help("EXE : calculer", "", "Retour : annuler");
+    }
+
+    fn draw_inequality(&self) {
+        small("f(x)", 10, 66, TEXT, BACKGROUND);
+        for (i, relation) in Relation::ALL.into_iter().enumerate() {
+            let x = 48 + i as i32 * 36;
+            let selected = i == self.relation;
+            let bg = if selected { SELECTED } else { PANEL };
+            rect(x, 60, 30, 26, bg);
+            frame(x, 60, 30, 26, if selected { ui::ACCENT } else { ui::LINE });
+            let symbol = match relation {
+                Relation::Less => "<",
+                Relation::LessOrEqual => "≤",
+                Relation::Greater => ">",
+                Relation::GreaterOrEqual => "≥",
+            };
+            ui::text(symbol, x + 10, 64, true, TEXT, bg);
+        }
+        small("Haut ou Bas", 198, 66, MUTED, BACKGROUND);
+        small("Second membre, avec ou sans x", 10, 98, MUTED, BACKGROUND);
+        ui::field(&self.right, 116, true);
+        small("Laisse vide pour comparer à 0.", 10, 160, MUTED, BACKGROUND);
+        ui::help("EXE : résoudre", "", "Retour : annuler");
     }
 
     fn draw_answer(&self, answer: &[u8]) {
@@ -601,6 +703,7 @@ impl<'a> App<'a> {
         let detail = match self.question() {
             Question::Ask(Task::Limit) => "Var : point",
             Question::Study(_) => "Var : bornes",
+            Question::Inequality => "Var : modifier",
             _ => "",
         };
         let steps = if has_steps { "EXE : étapes" } else { "" };

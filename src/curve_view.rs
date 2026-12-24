@@ -434,7 +434,7 @@ impl View {
 /// Courbe entière, avec la colonne `selected` du tableau ou le curseur mis en avant.
 pub fn draw(work: &mut Workspace, expr: &[u8], selected: usize, view: &View) {
     rect(0, ui::TOP, WIDTH, AREA.top - ui::TOP, BACKGROUND);
-    ui::formula("f(x)=", expr, ui::TOP, AREA.top, WIDTH - 8);
+    table_view::draw_function(work.table(), expr, WIDTH - 8);
     plot(work, selected, view, (0, WIDTH));
     rect(0, AREA.bottom, WIDTH, 1, LINE);
     draw_detail(work, selected, view);
@@ -484,11 +484,23 @@ fn draw_detail(work: &mut Workspace, selected: usize, view: &View) {
         Some(y) => {
             // Un zéro à l'arrondi près.
             let y = if libm::fabs(y) < 1e-12 * height { 0.0 } else { y };
-            let end = small("f(x) ≈ ", 10, TOP + 34, TEXT, PANEL);
+            let end = small(
+                table_view::named(work.table(), "f(x) ≈ ").as_str(),
+                10,
+                TOP + 34,
+                TEXT,
+                PANEL,
+            );
             small(label::rounded(y).as_str(), end, TOP + 34, TEXT, PANEL);
         }
         None => {
-            small("f n'est pas définie ici", 10, TOP + 34, TEXT, PANEL);
+            small(
+                table_view::named(work.table(), "f n'est pas définie ici").as_str(),
+                10,
+                TOP + 34,
+                TEXT,
+                PANEL,
+            );
         }
     }
 }

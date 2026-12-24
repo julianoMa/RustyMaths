@@ -15,7 +15,7 @@ mod check;
 mod exact;
 mod steps;
 pub use check::Verdict;
-pub use steps::{Look, Steps};
+pub use steps::{Look, Relation, Steps};
 
 /// Nombre maximal de colonnes d'un tableau.
 pub const MAX_COLUMNS: usize = 20;
@@ -98,6 +98,10 @@ pub struct Table {
     pub kind: Kind,
     /// Intervalle réduit à [0; 2pi], faute de mieux, pour une fonction trigonométrique.
     pub restricted: bool,
+    /// La fonction étudiée est la différence des deux membres d'une inéquation.
+    pub difference: bool,
+    /// f est définie en un point isolé, que le tableau ne montre pas.
+    isolated: bool,
     columns: [Column; MAX_COLUMNS],
     zones: [Zone; MAX_COLUMNS],
     len: usize,
@@ -228,6 +232,8 @@ impl Workspace {
             }
             addr_of_mut!((*p).table.kind).write(Kind::Sign);
             addr_of_mut!((*p).table.restricted).write(false);
+            addr_of_mut!((*p).table.difference).write(false);
+            addr_of_mut!((*p).table.isolated).write(false);
             addr_of_mut!((*p).table.len).write(0);
             addr_of_mut!((*p).root).write(0);
             for i in 0..2 {
@@ -251,19 +257,13 @@ impl Workspace {
     /// remplit le tableau. La mémoire doit venir d'être initialisée.
     #[inline(never)]
     pub fn study(&mut self, kind: Kind, expr: &[u8], interval: &[u8]) -> Result<(), Error> {
-        self.traces.iter_mut().for_each(|t| t.first = None);
-        self.table.len = 0;
-        self.table.kind = kind;
         let f = self.exprs.parse(expr).map_err(|_| Error::Syntax)?;
-        self.root = f;
-        let simple = self.exprs.simplify(f);
-        let target = match kind {
-            Kind::Sign => simple,
-            Kind::Variation => self.exprs.derive(simple),
-        };
-        self.check_size()?;
+        self.study_node(kind, f, interval)
+    }
 
+    fn study_node(&mut self, kind: Kind, f: Id, interval: &[u8]) -> Result<(), Error> {
         let (mut lo, mut hi) = self.interval(interval)?;
+        self.table.restricted = false;
         if self.exprs.is_periodic(f) && (lo.x.is_infinite() || hi.x.is_infinite()) {
             if !interval.is_empty() {
                 return Err(Error::Periodic);
@@ -271,6 +271,22 @@ impl Workspace {
             self.table.restricted = true;
             (lo, hi) = self.interval(b"0,2pi")?;
         }
+        self.study_between(kind, f, lo, hi)
+    }
+
+    #[inline(never)]
+    fn study_between(&mut self, kind: Kind, f: Id, lo: Point, hi: Point) -> Result<(), Error> {
+        self.traces.iter_mut().for_each(|t| t.first = None);
+        self.table.len = 0;
+        self.table.kind = kind;
+        self.table.isolated = false;
+        self.root = f;
+        let simple = self.exprs.simplify(f);
+        let target = match kind {
+            Kind::Sign => simple,
+            Kind::Variation => self.exprs.derive(simple),
+        };
+        self.check_size()?;
 
         let mut points = Points::new();
         self.breaks(f, lo, hi, &mut points)?;
@@ -549,7 +565,11 @@ impl Workspace {
             // commence et finit là où la fonction est définie.
             let mark = self.mark(f, target, start, last, zone);
             let keep = match (last, zone) {
-                (Zone::Undefined, Zone::Undefined) => false,
+                (Zone::Undefined, Zone::Undefined) => {
+                    let alone = !first && self.exprs.eval(f, start.num()).is_known();
+                    self.table.isolated |= alone;
+                    false
+                }
                 (a, b) => first || a != b || mark != Mark::Plain,
             };
             if keep {

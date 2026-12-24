@@ -20,6 +20,7 @@
 Tape une fonction, choisis une question, et RustyMaths te donne :
 
 - sa **dérivée**, une **primitive**, les solutions de **f(x) = 0** ou une **limite** ;
+- les solutions d'une **inéquation**, comme `x²-4 ≥ x`, sous forme d'intervalles ;
 - son **tableau de signe** ou son **tableau de variation**, avec les valeurs ;
 - sa **courbe**, avec les points importants : tu peux zoomer et t'y déplacer ;
 - les **étapes du calcul**, avec les règles utilisées.
@@ -79,6 +80,10 @@ RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est p
 encore sur `EXE`. Les flèches `↑` et `↓` font défiler les étapes. Si `EXE : étapes` ne
 s'affiche pas en bas de l'écran, l'application n'a pas de méthode claire à montrer.
 
+**Résoudre une inéquation.** Choisis `Inéquation`, puis `<`, `≤`, `>` ou `≥` avec `↑` et `↓`.
+Tape le second membre, avec ou sans `x`, ou laisse vide pour comparer à 0. `EXE` donne les
+solutions, puis le tableau de signe qui les justifie.
+
 **Reprendre une fonction.** Sur le champ `f(x)`, la flèche `↑` ouvre l'historique des sept
 dernières fonctions étudiées.
 
@@ -114,7 +119,7 @@ recommandée. L'historique et le thème reviennent à zéro quand on quitte l'ap
 - Une double barre marque un point où la fonction n'est pas définie, ou pas dérivable
   sur la ligne de f'.
 - Les angles sont en radians. Avec sin, cos ou tan, l'étude se fait sur [0 ; 2π] si tu
-  ne choisis pas d'intervalle.
+  ne choisis pas d'intervalle. C'est toujours le cas pour une inéquation.
 - `log` est le logarithme décimal, et `1/2x` se lit `1/(2x)`.
 - Pendant la saisie d'un intervalle ou d'une limite, la touche `Var` écrit `∞`.
 
@@ -139,7 +144,7 @@ recommandée. L'historique et le thème reviennent à zéro quand on quitte l'ap
   Ces calculs s'appuient sur des valeurs approchées : c'est très fiable, mais ce n'est pas une
   démonstration.
 - **Les étapes** viennent toujours du calcul, jamais de l'IA.
-- **Les tableaux et la courbe** sont calculés sans l'IA. Ils sont plus fiables, mais
+- **Les tableaux, la courbe et les inéquations** sont calculés sans l'IA. Ils sont plus fiables, mais
   deux zéros très proches peuvent échapper à la recherche quand la fonction n'est pas
   un polynôme.
 

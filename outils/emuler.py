@@ -81,6 +81,10 @@ SESSIONS = [
     "sx)!vv!V0,9P!>>!<<<>>>>>>=====",
     "tx)+1/(x-1)!vv>!>>!<!====",
     "xp9-xp7+3xp5-x+1!vv>!>>!=====",
+    # Inéquations, avec le tableau et la courbe.
+    "xp2-5x+6!vvv!!v!!>======",
+    "(x+1)/(x-2)!vvv!v4-x/2!vv!>!======",
+    "(sx)+cx))*e-x)!vvv!vv1/2!vvvv!!======",
     # Zoom, curseur libre, thème sombre et historique.
     "xp3-3x+1!vv>!!++>>o>>>^v--<<<======",
     "Ttx)!vv!!-o>>>>T-<<<======",

@@ -75,6 +75,7 @@ fichier et la place prise sur la calculatrice. Pour le refaire avec un `rustymat
 - `src/study.rs` : tableaux de signe et de variation, zéros et limites
 - `src/study/exact.rs` : réponses calculées sans l'IA
 - `src/study/steps/` : étapes de calcul, tirées du calcul exact et jamais de l'IA
+- `src/study/steps/inequality.rs` : inéquations, d'après le tableau de signe
 - `src/study/check.rs` : vérification des réponses de l'IA
 - `src/expr.rs` : lecture, dérivation et évaluation des expressions
 - `src/expr/integral.rs` : primitives des formes courantes

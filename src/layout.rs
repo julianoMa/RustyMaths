@@ -83,12 +83,18 @@ pub fn draw(text: &[u8], look: Look, x: i32, axis: i32, canvas: &mut dyn Canvas)
 }
 
 /// Fin du plus petit morceau qui commence en `from` et après lequel on peut aller à la
-/// ligne : avant un signe, ou après une virgule.
+/// ligne : avant un signe, ou après une virgule. Un intervalle n'est pas coupé.
 pub fn next_break(text: &[u8], from: usize) -> usize {
     let mut at = from;
-    let mut started = false;
+    let (mut started, mut inside) = (false, false);
     while at < text.len() {
-        if is_separator(text, at) {
+        if is_bracket(text[at]) {
+            inside = !inside;
+            started = true;
+        } else if inside {
+            at = skip(text, at);
+            continue;
+        } else if is_separator(text, at) {
             if text[at] == b',' {
                 return at + 1;
             }
@@ -122,11 +128,17 @@ fn skip(text: &[u8], at: usize) -> usize {
     text.len()
 }
 
+/// Bord d'un intervalle ou d'un ensemble.
+fn is_bracket(c: u8) -> bool {
+    matches!(c, b'[' | b']' | b'{' | b'}')
+}
+
 /// Un signe ou une ponctuation entre deux termes, et non le signe d'un facteur, comme
 /// dans `2*-3`, `x^-2` ou `1E-7`.
 fn is_separator(text: &[u8], at: usize) -> bool {
     match text[at] {
-        b'=' | b',' | b'~' => true,
+        b'=' | b',' | b'~' | b'<' | b'>' | b'U' => true,
+        c if is_bracket(c) => true,
         b'+' | b'-' => match trim(&text[..at]) {
             [.., b'*' | b'/' | b'^'] => false,
             [.., digit, b'E'] => !digit.is_ascii_digit(),
@@ -205,16 +217,25 @@ fn sum(text: &[u8], look: Look, depth: usize, x: i32, axis: i32, canvas: &mut dy
             continue;
         }
         row.term(&text[start..at]);
-        let arrow = text[at..].starts_with(b"->");
+        let long = [b"->", b"<=", b">="].iter().any(|s| text[at..].starts_with(*s));
         row.word(match text[at] {
-            _ if arrow => "→",
+            b'-' if long => "→",
+            b'<' if long => " ≤ ",
+            b'>' if long => " ≥ ",
+            b'<' => " < ",
+            b'>' => " > ",
+            b'U' => " U ",
+            b'[' => "[",
+            b']' => "]",
+            b'{' => "{",
+            b'}' => "}",
             b'+' => "+",
             b'-' => "-",
             b'=' => "=",
             b',' => " ; ",
             _ => "≈",
         });
-        at += 1 + arrow as usize;
+        at += 1 + long as usize;
         start = at;
     }
     row.term(&text[start..]);
@@ -464,6 +485,21 @@ mod tests {
     }
 
     const SMALL_LOOK: Look = Look { large: false, flat: false };
+
+    #[test]
+    fn intervalles() {
+        let text = "]-oo,1/2[U[sqrt(2),+oo[U{x<=3}";
+        assert_eq!(
+            show(text, Look { large: false, flat: true }),
+            "]-∞ ; 1/2[ U [√2 ; +∞[ U {x ≤ 3}"
+        );
+        // On va à la ligne entre deux intervalles, jamais dedans.
+        let mut breaks = Vec::new();
+        while breaks.last() != Some(&text.len()) {
+            breaks.push(next_break(text.as_bytes(), breaks.last().copied().unwrap_or(0)));
+        }
+        assert_eq!(breaks, [9, 23, text.len()]);
+    }
 
     /// Une ligne par hauteur de texte, de haut en bas.
     fn show(text: &str, look: Look) -> String {
