@@ -11,6 +11,9 @@ use crate::expr::{Exprs, Id, Node, Poly, MAX_DEGREE};
 use crate::label::{snap, Label};
 use crate::num::{abs, Num};
 
+mod check;
+pub use check::Verdict;
+
 /// Nombre maximal de colonnes d'un tableau.
 pub const MAX_COLUMNS: usize = 20;
 const MAX_POINTS: usize = 40;
@@ -695,6 +698,7 @@ impl Workspace {
         let known = match node {
             Node::Rat(p, q) => Some(Number(Num::ratio(p, q))),
             Node::Pi => Some(Number(Num::new(core::f64::consts::PI, 1.3e-16))),
+            Node::Constant => Some(Unknown),
             Node::X if p.x.is_infinite() => Some(Infinite(if p.x > 0.0 { 1 } else { -1 })),
             Node::X => Some(Number(p.num())),
             Node::Add(a, b) => match (l(a), l(b)) {
@@ -756,6 +760,15 @@ impl Workspace {
                 (Number(a), _) => Number(a.cos()),
                 _ => Unknown,
             }),
+            Node::Atan(a) => Some(match l(a) {
+                Number(a) => Number(a.atan()),
+                Infinite(s) => Number(Num::new(s as f64 * core::f64::consts::FRAC_PI_2, 1e-16)),
+                Unknown => Unknown,
+            }),
+            Node::Asin(a) => match l(a) {
+                Number(a) => Some(Number(a.asin())),
+                _ => Some(Unknown),
+            },
             Node::Abs(a) => match l(a) {
                 Number(a) => Some(Number(a.abs())),
                 _ => Some(Infinite(1)),

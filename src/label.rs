@@ -35,7 +35,7 @@ impl Label {
     }
 }
 
-fn push_int<const N: usize>(n: i64, out: &mut Text<N>) {
+pub(crate) fn push_int<const N: usize>(n: i64, out: &mut Text<N>) {
     let (mut digits, mut at, mut rest) = ([0u8; 20], 20, n.unsigned_abs());
     loop {
         at -= 1;

@@ -45,7 +45,9 @@ Le moteur ne dépend pas de la calculatrice. Indiquez la cible de votre machine
 - `src/tokenizer.rs`, `src/query.rs` : tokens, prompt et décodage
 - `src/math.rs` : exp, sin, cos, puissance et demi-précision
 - `src/study.rs` : tableaux de signe et de variation, zéros et limites
+- `src/study/check.rs` : vérification des réponses de l'IA
 - `src/expr.rs` : lecture, dérivation et évaluation des expressions
+- `src/expr/formula.rs` : écriture d'une dérivée exacte
 - `src/num.rs`, `src/label.rs` : nombres avec marge d'erreur, écriture exacte
 - `src/memory.rs` : mémoire partagée entre le modèle et les tableaux
 - `src/pretty.rs`, `src/input.rs` : écriture mathématique, champ de saisie
@@ -65,3 +67,7 @@ Le moteur ne dépend pas de la calculatrice. Indiquez la cible de votre machine
 - Les poids : le modèle a été réentraîné, à taille égale. Il réussit 584 des 600
   questions du grand test, contre 86 avec les poids d'origine. Voir
   [entrainement](../entrainement/README.md).
+- Les dérivées sont calculées sans le modèle, et ses autres réponses sont vérifiées.
+
+Le modèle se trompe parfois, d'où cette vérification. Elle réutilise la mémoire du
+modèle une fois la réponse écrite : l'application n'occupe pas plus de mémoire vive.

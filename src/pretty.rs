@@ -4,7 +4,9 @@
 //! Le texte n'est pas modifié : on le découpe en morceaux à dessiner.
 
 /// Texte ASCII et symbole affiché.
-static SYMBOLS: [(&[u8], &str); 11] = [
+static SYMBOLS: [(&[u8], &str); 13] = [
+    (b"arctan(", "arctan("),
+    (b"arcsin(", "arcsin("),
     (b"sqrt(", "√("),
     (b"exp(", "exp("),
     (b"sin(", "sin("),

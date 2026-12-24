@@ -295,6 +295,30 @@ impl Num {
         self.periodic(libm::cos)
     }
 
+    pub fn atan(self) -> Self {
+        if !self.is_known() {
+            return self;
+        }
+        let y = libm::atan(self.value());
+        Self::new(y, self.error().min(4.0) + 2.0 * EPS as f64 * abs(y))
+    }
+
+    pub fn asin(self) -> Self {
+        if !self.is_known() {
+            return self;
+        }
+        let (x, err) = (self.value(), self.error());
+        if abs(x) > 1.0 + err {
+            return Self::UNDEFINED;
+        }
+        let x = x.clamp(-1.0, 1.0);
+        // La pente devient infinie au bord.
+        let gap = 1.0 - (abs(x) + err).min(1.0);
+        let slope = err / libm::sqrt(gap).max(libm::sqrt(err));
+        let y = libm::asin(x);
+        Self::new(y, 2.0 * if err > 0.0 { slope } else { 0.0 } + 2.0 * EPS as f64 * abs(y))
+    }
+
     fn periodic(self, f: fn(f64) -> f64) -> Self {
         if !self.is_known() {
             return self;

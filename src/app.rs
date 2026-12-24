@@ -5,7 +5,7 @@ use rustymaths::input::Input;
 use rustymaths::memory::Memory;
 use rustymaths::model::Model;
 use rustymaths::query::{self, Task};
-use rustymaths::study::{Kind, Mark};
+use rustymaths::study::{Error, Kind, Mark, Verdict};
 use rustymaths::text::Text;
 
 use crate::eadk::{self, Key, Keys};
@@ -57,7 +57,8 @@ enum Screen {
     /// Saisie du point de la limite ou de l'intervalle d'étude.
     Detail,
     Computing,
-    Answer(Text<80>),
+    /// Sans verdict quand l'IA n'a pas pu répondre.
+    Answer(Text<168>, Option<Verdict>),
     Error(&'static str),
     /// L'étude est dans `memory` ; on retient la colonne choisie.
     Table(usize),
@@ -168,7 +169,7 @@ impl<'a> App<'a> {
                 }
             }
             Screen::Computing => {}
-            Screen::Answer(_) | Screen::Error(_) => {
+            Screen::Answer(..) | Screen::Error(_) => {
                 if enter || pressed.contains(Key::Back) {
                     self.screen = Screen::Home;
                 } else {
@@ -261,14 +262,7 @@ impl<'a> App<'a> {
         self.draw();
 
         self.screen = match self.question() {
-            Question::Ask(task) => {
-                let mut answer = Text::new();
-                let expr = query::space_operators(self.expr.as_bytes());
-                let point = if task == Task::Limit { self.point.as_bytes() } else { b"" };
-                let state = self.memory.state();
-                query::ask(&self.model, state, task, expr.as_bytes(), point, &mut answer);
-                Screen::Answer(answer)
-            }
+            Question::Ask(task) => self.answer(task),
             Question::Study(kind) => {
                 let work = self.memory.new_workspace();
                 match work.study(kind, self.expr.as_bytes(), self.interval.as_bytes()) {
@@ -280,6 +274,28 @@ impl<'a> App<'a> {
                 }
             }
         };
+    }
+
+    /// Dérivée exacte, ou réponse de l'IA suivie de sa vérification. L'IA et la
+    /// vérification se partagent la même mémoire, l'une après l'autre.
+    fn answer(&mut self, task: Task) -> Screen {
+        let mut answer = Text::new();
+        let expr = self.expr.as_bytes();
+        if task == Task::Derive {
+            match self.memory.new_workspace().derivative(expr, &mut answer) {
+                Ok(()) => return Screen::Answer(answer, Some(Verdict::Exact)),
+                Err(error @ Error::Syntax) => return Screen::Error(error.message()),
+                // Trop compliquée pour le calcul : on demande à l'IA.
+                Err(_) => {}
+            }
+        }
+        let spaced = query::space_operators(expr);
+        let point = if task == Task::Limit { self.point.as_bytes() } else { b"" };
+        let state = self.memory.state();
+        query::ask(&self.model, state, task, spaced.as_bytes(), point, &mut answer);
+        let verdict = (!answer.as_bytes().starts_with(b"Trop long"))
+            .then(|| self.memory.new_workspace().check(task, expr, point, answer.as_bytes()));
+        Screen::Answer(answer, verdict)
     }
 
     // --- Dessin ---
@@ -308,9 +324,12 @@ impl<'a> App<'a> {
                 small("Calcul en cours...", 97, 112, MUTED, BACKGROUND);
                 ui::help("", "", "");
             }
-            Screen::Answer(answer) => {
+            Screen::Answer(answer, verdict) => {
                 ui::formula("f(x)=", expr, 26, ui::WIDTH - 8);
                 self.draw_answer(answer.as_bytes());
+                if let Some(verdict) = verdict {
+                    draw_verdict(*verdict);
+                }
                 self.draw_result_help();
             }
             Screen::Error(message) => {
@@ -409,6 +428,20 @@ impl<'a> App<'a> {
         };
         ui::help(detail, "", "Retour : fermer");
     }
+}
+
+/// Bandeau sous la réponse : peut-on s'y fier ?
+fn draw_verdict(verdict: Verdict) {
+    let (message, color, tint) = match verdict {
+        Verdict::Exact => ("Calcul exact, sans l'IA", ui::UP, ui::UP_TINT),
+        Verdict::Right => ("Réponse vérifiée par le calcul", ui::UP, ui::UP_TINT),
+        Verdict::Wrong => ("Réponse fausse, ne t'y fie pas", ui::DOWN, ui::DOWN_TINT),
+        Verdict::Missing => ("Incomplet : il manque une solution", ui::DOWN, ui::DOWN_TINT),
+        Verdict::Unsure => ("Non vérifiée : l'IA peut se tromper", TEXT, SELECTED),
+    };
+    rect(8, 180, ui::WIDTH - 16, 32, tint);
+    rect(8, 180, 4, 32, color);
+    small(message, 20, 189, color, tint);
 }
 
 /// Applique les touches de saisie à un champ.

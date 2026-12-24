@@ -103,8 +103,20 @@ RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est p
 
 ## Peut-on se fier aux réponses ?
 
-- **Dérivée, primitive, équation et limite** viennent de l'IA, qui **se trompe parfois**.
-  Par exemple, sa primitive de `cos(x)^2` est fausse. Vérifie toujours le résultat.
+- **La dérivée** est calculée sans l'IA : elle est exacte.
+- **Primitive, équation et limite** viennent de l'IA, qui **se trompe parfois** : par
+  exemple, sa primitive de `cos(x)^2` est fausse. L'application refait donc le calcul
+  autrement et affiche sous la réponse :
+
+  | Message | Ce que ça veut dire |
+  | --- | --- |
+  | Réponse vérifiée par le calcul | Tu peux t'y fier. |
+  | Réponse fausse, ne t'y fie pas | L'IA s'est trompée. |
+  | Incomplet : il manque une solution | Les solutions données sont justes, mais il y en a d'autres. |
+  | Non vérifiée : l'IA peut se tromper | L'application n'a pas pu conclure : vérifie toi-même. |
+
+  La vérification compare des valeurs approchées : c'est très fiable, mais ce n'est pas une
+  démonstration.
 - **Les tableaux et la courbe** sont calculés sans l'IA. Ils sont plus fiables, mais
   deux zéros très proches peuvent échapper à la recherche quand la fonction n'est pas
   un polynôme.
