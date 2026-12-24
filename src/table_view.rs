@@ -308,6 +308,8 @@ pub fn draw(work: &mut Workspace, expr: &[u8], interval: &[u8], selected: usize)
         }
         draw_column(table, i, layout.axes[i], &cell, i == selected);
     }
+    // Le fond d'une fraction a pu déborder sur le cadre.
+    rect(4, TOP, WIDTH - 8, 1, BORDER);
     if first > 0 {
         small("<", NAMES - 10, TOP + 7, ui::ACCENT, BACKGROUND);
     }
