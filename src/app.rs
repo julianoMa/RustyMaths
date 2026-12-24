@@ -9,9 +9,10 @@ use rustymaths::query::{self, Task};
 use rustymaths::study::{Error, Kind, Mark, Verdict};
 use rustymaths::text::Text;
 
+use crate::curve_view::{self, View};
 use crate::eadk::{self, Key, Keys};
+use crate::table_view;
 use crate::ui::{self, frame, rect, small, small_right, BACKGROUND, MUTED, PANEL, SELECTED, TEXT};
-use crate::{curve_view, table_view};
 
 /// Texte inséré par chaque touche.
 #[rustfmt::skip]
@@ -79,8 +80,12 @@ pub struct App<'a> {
     screen: Screen,
     /// Écran déjà dessiné, pour n'effacer que quand il change.
     drawn: Option<Discriminant<Screen>>,
-    /// Colonne choisie sur la courbe déjà dessinée.
-    shown: usize,
+    /// Partie visible de la courbe.
+    view: View,
+    /// Colonne et cadrage de la courbe déjà dessinée.
+    shown: (usize, View),
+    /// Durée d'appui sur la touche, en tours de boucle ; 0 au premier.
+    held: u32,
     tile: usize,
     /// Sur l'accueil : la grille est active, et non le champ f(x).
     choosing: bool,
@@ -96,7 +101,9 @@ impl<'a> App<'a> {
             memory,
             screen: Screen::Home,
             drawn: None,
-            shown: 0,
+            view: View::EMPTY,
+            shown: (0, View::EMPTY),
+            held: 0,
             tile: 0,
             choosing: false,
             expr: Input::default(),
@@ -111,12 +118,11 @@ impl<'a> App<'a> {
         self.draw();
         // Une touche encore enfoncée au lancement ne compte pas.
         let mut previous = Keys::scan();
-        let mut held = 0;
         loop {
             let keys = Keys::scan();
             let mut pressed = keys.newly_pressed(previous);
-            held = if pressed.is_empty() && !keys.is_empty() { held + 1 } else { 0 };
-            if held >= REPEAT_DELAY && held % 2 == 0 {
+            self.held = if pressed.is_empty() && !keys.is_empty() { self.held + 1 } else { 0 };
+            if self.held >= REPEAT_DELAY && self.held % 2 == 0 {
                 pressed = keys.repeatable();
             }
             if pressed.contains(Key::Home) {
@@ -191,17 +197,11 @@ impl<'a> App<'a> {
             }
             Screen::Table(column) => match self.browse(column, pressed) {
                 Some(column) => self.screen = Screen::Table(column),
-                None if enter => self.screen = Screen::Curve(column),
+                None if enter => self.open_curve(column),
                 None if pressed.contains(Key::Back) => self.screen = Screen::Home,
                 None => self.leave(pressed),
             },
-            Screen::Curve(column) => match self.browse(column, pressed) {
-                Some(column) => self.screen = Screen::Curve(column),
-                None if enter || pressed.contains(Key::Back) => {
-                    self.screen = Screen::Table(column);
-                }
-                None => self.leave(pressed),
-            },
+            Screen::Curve(column) => self.handle_curve(column, pressed),
         }
     }
 
@@ -276,6 +276,42 @@ impl<'a> App<'a> {
         }
     }
 
+    fn open_curve(&mut self, column: usize) {
+        if let Some(work) = self.memory.workspace() {
+            self.view = View::new(work.table());
+            self.screen = Screen::Curve(column);
+        }
+    }
+
+    fn handle_curve(&mut self, column: usize, pressed: Keys) {
+        let moved = self.browse(column, pressed);
+        let Some(work) = self.memory.workspace() else { return };
+        let view = &mut self.view;
+        if pressed.contains(Key::Exe) || (pressed.contains(Key::Back) && !view.moved) {
+            view.reset(work);
+            self.screen = Screen::Table(column);
+        } else if pressed.contains(Key::Back) {
+            view.reset(work);
+        } else if pressed.contains(Key::Ok) {
+            view.toggle_free(work, column);
+        } else if pressed.contains(Key::Plus) || pressed.contains(Key::Minus) {
+            view.zoom(work, column, pressed.contains(Key::Plus));
+        } else if pressed.contains(Key::Up) || pressed.contains(Key::Down) {
+            view.pan(work, pressed.contains(Key::Up));
+        } else if let Some(next) = moved {
+            if view.free.is_some() {
+                // De plus en plus vite quand la touche reste enfoncée.
+                let step = (1 + self.held.saturating_sub(REPEAT_DELAY - 2) / 2).min(12) as i32;
+                view.slide(work, if pressed.contains(Key::Left) { -step } else { step });
+            } else {
+                view.show_column(work, next);
+                self.screen = Screen::Curve(next);
+            }
+        } else {
+            self.leave(pressed);
+        }
+    }
+
     /// Colonne choisie après l'appui sur une flèche.
     fn browse(&mut self, column: usize, pressed: Keys) -> Option<usize> {
         let last = self.memory.workspace()?.table().columns().len() - 1;
@@ -345,11 +381,15 @@ impl<'a> App<'a> {
         let screen = discriminant(&self.screen);
         let changed = self.drawn.replace(screen) != Some(screen);
         if let Screen::Curve(column) = self.screen {
-            let previous = core::mem::replace(&mut self.shown, column);
+            let previous = core::mem::replace(&mut self.shown, (column, self.view));
             if !changed {
-                // Une flèche sur la courbe : le reste de l'écran ne bouge pas.
+                // Le titre et l'expression ne bougent pas.
                 if let Some(work) = self.memory.workspace() {
-                    curve_view::select(work, previous, column);
+                    curve_view::update(work, previous, column, &self.view);
+                }
+                let mode = |view: &View| (view.moved, view.free.is_some());
+                if mode(&previous.1) != mode(&self.view) {
+                    self.draw_curve_help();
                 }
                 return;
             }
@@ -398,11 +438,17 @@ impl<'a> App<'a> {
             }
             &Screen::Curve(column) => {
                 if let Some(work) = self.memory.workspace() {
-                    curve_view::draw(work, expr, column);
+                    curve_view::draw(work, expr, column, &self.view);
                 }
-                ui::help("<> : point", "EXE : tableau", "Var : bornes");
+                self.draw_curve_help();
             }
         }
+    }
+
+    fn draw_curve_help(&self) {
+        let left = if self.view.free.is_some() { "OK : points" } else { "OK : libre" };
+        let right = if self.view.moved { "Retour : tout" } else { "EXE : tableau" };
+        ui::help(left, "+/- : zoom", right);
     }
 
     fn draw_home(&self) {

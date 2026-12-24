@@ -56,6 +56,11 @@ pub(crate) fn push_int<const N: usize>(n: i64, out: &mut Text<N>) {
     out.push(&digits[at..]);
 }
 
+/// Valeur décimale à sept chiffres significatifs.
+pub fn rounded(x: f64) -> Text<16> {
+    decimal(x, 7)
+}
+
 /// Écriture décimale arrondie à `digits` chiffres significatifs.
 fn decimal(x: f64, digits: i32) -> Text<16> {
     let mut out = Text::new();

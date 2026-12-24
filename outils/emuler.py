@@ -44,9 +44,9 @@ UNUSED = b"\xa5"
 WIDTH, HEIGHT = 320, 240
 PUSH_RECT, VBLANK, SCAN, SLEEP = 0x14, 0x15, 0x22, 0x31
 
-# `!` est EXE, `=` Retour, `p` la puissance, `P` pi, `V` Var ; `e l s c t r` écrivent
+# `!` est EXE, `o` OK, `T` la boîte à outils, `=` Retour, `p` la puissance, `P` pi, `V` Var ; `e l s c t r` écrivent
 # exp( ln( sin( cos( tan( sqrt(.
-KEYS = dict(zip("<^v>=!xVelpsctPr", [0, 1, 2, 3, 5, 52, 14, 15, 18, 19, 23, 24, 25, 26, 27, 28]))
+KEYS = dict(zip("<^v>oT=!xVelpsctPr", [0, 1, 2, 3, 4, 16, 5, 52, 14, 15, 18, 19, 23, 24, 25, 26, 27, 28]))
 KEYS |= dict(zip("789()456*/123+-0.,", [30, 31, 32, 33, 34, 36, 37, 38, 39, 40, 42, 43, 44, 45, 46, 48, 49, 22]))
 
 # Chaque calcul part d'une application neuve et la quitte avec Retour.
@@ -74,11 +74,15 @@ SESSIONS = [
     "sx)!vv!V0,9P!>>!<<<>>>>>>=====",
     "tx)+1/(x-1)!vv>!>>!<!====",
     "xp9-xp7+3xp5-x+1!vv>!>>!=====",
+    # Zoom, curseur libre, thème sombre et historique.
+    "xp3-3x+1!vv>!!++>>o>>>^v--<<<======",
+    "Ttx)!vv!!-o>>>>T-<<<======",
+    "xp2/(xp2+1)!!==((1/2)px+r(x/(x+1)))/(1/x)!!==^v!====",
 ]
 
 # Une primitive par l'IA, une autre et une équation sans elle, un tableau et sa courbe,
-# puis la même avec 8 flèches.
-SPEEDS = ["xtx)!>!====", "xp2*sx)!>!====", "tx)-1!v!====", "sx)+x!vv>!!=====", "sx)+x!vv>!!>>>><<<<====="]
+# la même avec 8 flèches, puis avec deux zooms.
+SPEEDS = ["xtx)!>!====", "xp2*sx)!>!====", "tx)-1!v!====", "sx)+x!vv>!!=====", "sx)+x!vv>!!>>>><<<<=====", "sx)+x!vv>!!++======"]
 
 
 class Calculator:

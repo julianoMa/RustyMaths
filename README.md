@@ -19,13 +19,17 @@ Tape une fonction, choisis une question, et RustyMaths te donne :
 
 - sa **dérivée**, une **primitive**, les solutions de **f(x) = 0** ou une **limite** ;
 - son **tableau de signe** ou son **tableau de variation**, avec les valeurs ;
-- sa **courbe**, avec les points importants.
+- sa **courbe**, avec les points importants, un zoom et un curseur libre.
+
+Les fractions et les racines sont écrites comme sur papier, et il y a un **thème sombre**.
 
 | Choisir une question | Tableau de variation |
 | :---: | :---: |
 | ![Écran d'accueil avec la grille de questions](docs/accueil.png) | ![Tableau de variation de x³-3x+1](docs/variations.png) |
 | **Courbe** | **Tableau de signe** |
 | ![Courbe de x³-3x+1](docs/courbe.png) | ![Tableau de signe de x²-5x+6](docs/signe.png) |
+| **Dérivée** | **Thème sombre** |
+| ![Dérivée de x²/(x²+1), écrite comme sur papier](docs/fraction.png) | ![Courbe de x/(x²+1) en thème sombre](docs/sombre.png) |
 
 ## Installation
 
@@ -65,11 +69,23 @@ RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est p
 2. Choisis une question avec les flèches, puis appuie sur `EXE`.
 3. Appuie sur `Retour` pour revenir en arrière, et pour quitter quand le champ est vide.
 
+Sur le champ `f(x)`, la flèche `↑` ouvre l'**historique** des sept dernières fonctions.
+Partout, la touche boîte à outils passe du thème clair au **thème sombre**. L'historique et
+le thème reviennent à zéro quand on quitte l'application.
+
 | Touche | Dans un tableau ou sur une courbe |
 | --- | --- |
 | `←` `→` | Passer d'une valeur à l'autre |
 | `EXE` | Passer du tableau à la courbe, et inversement |
 | `Var` | Choisir l'intervalle : `0,5`, `-π,π` ou `1,∞` |
+
+| Touche | Seulement sur une courbe |
+| --- | --- |
+| `+` `-` | Zoomer et dézoomer autour du point |
+| `OK` | Passer au curseur libre, puis revenir aux points du tableau |
+| `←` `→` | Déplacer le curseur libre, de plus en plus vite si on reste appuyé |
+| `↑` `↓` | Monter et descendre |
+| `Retour` | Retrouver la vue de départ |
 
 <details>
 <summary>Lire les tableaux et écrire les fonctions</summary>
@@ -77,6 +93,7 @@ RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est p
 <br>
 
 - `≈` annonce une valeur arrondie.
+- Sur la courbe, la partie grise est hors de l'intervalle étudié.
 - `?` annonce une limite que l'application n'a pas trouvée.
 - Une double barre marque un point où la fonction n'est pas définie, ou pas dérivable
   sur la ligne de f'.
