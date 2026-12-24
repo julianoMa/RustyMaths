@@ -29,13 +29,15 @@ static INPUT_KEYS: [(Key, &str); 31] = [
     (Key::Exp, "exp("), (Key::Sqrt, "sqrt("),
 ];
 
-/// Ce qu'on peut demander sur f(x).
+/// Ce qu'on peut demander.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Question {
     Ask(Task),
     Study(Kind),
     Inequality,
     Tangent,
+    /// Un calcul avec i, sur son propre écran.
+    Complex,
 }
 
 /// Champ où se trouve une faute de saisie.
@@ -51,26 +53,67 @@ enum Field {
 
 struct Tile {
     question: Question,
+    /// Touche qui l'ouvre, et comment elle s'écrit.
+    key: Key,
+    mark: &'static str,
+    /// Au plus 11 caractères.
     name: &'static str,
-    /// Rappel de ce qu'on obtient.
-    hint: &'static str,
 }
 
-/// Touches qui ouvrent une question de la grille, dans l'ordre.
-const TILE_KEYS: [Key; 8] =
-    [Key::One, Key::Two, Key::Three, Key::Four, Key::Five, Key::Six, Key::Seven, Key::Eight];
+/// Un chapitre : une ligne de l'accueil, d'au plus trois questions.
+struct Section {
+    name: &'static str,
+    /// Ses questions portent sur f(x). Les autres chapitres s'ouvrent même sans fonction.
+    uses_f: bool,
+    tiles: &'static [Tile],
+}
 
-/// Grille de deux colonnes, ligne par ligne.
-static TILES: [Tile; 8] = [
-    Tile { question: Question::Ask(Task::Derive), name: "Dérivée", hint: "f'(x)" },
-    Tile { question: Question::Ask(Task::Primitive), name: "Primitive", hint: "∫f(x)" },
-    Tile { question: Question::Ask(Task::Solve), name: "Équation", hint: "f(x)=0" },
-    Tile { question: Question::Ask(Task::Limit), name: "Limite", hint: "x→a" },
-    Tile { question: Question::Study(Kind::Sign), name: "Signe", hint: "+ 0 -" },
-    Tile { question: Question::Study(Kind::Variation), name: "Variations", hint: "" },
-    Tile { question: Question::Inequality, name: "Inéquation", hint: "f(x)<k" },
-    Tile { question: Question::Tangent, name: "Tangente", hint: "en x=a" },
+const fn tile(question: Question, key: Key, mark: &'static str, name: &'static str) -> Tile {
+    Tile { question, key, mark, name }
+}
+
+static SECTIONS: [Section; 4] = [
+    Section {
+        name: "Dérivation",
+        uses_f: true,
+        tiles: &[
+            tile(Question::Ask(Task::Derive), Key::One, "1", "Dérivée"),
+            tile(Question::Tangent, Key::Two, "2", "Tangente"),
+            tile(Question::Study(Kind::Variation), Key::Three, "3", "Variations"),
+        ],
+    },
+    Section {
+        name: "Équations et signe",
+        uses_f: true,
+        tiles: &[
+            tile(Question::Ask(Task::Solve), Key::Four, "4", "Équation"),
+            tile(Question::Inequality, Key::Five, "5", "Inéquation"),
+            tile(Question::Study(Kind::Sign), Key::Six, "6", "Signe"),
+        ],
+    },
+    Section {
+        name: "Limites et intégrales",
+        uses_f: true,
+        tiles: &[
+            tile(Question::Ask(Task::Limit), Key::Seven, "7", "Limite"),
+            tile(Question::Ask(Task::Primitive), Key::Eight, "8", "Primitive"),
+        ],
+    },
+    Section {
+        name: "Autres chapitres",
+        uses_f: false,
+        tiles: &[tile(Question::Complex, Key::Imaginary, "i", "Complexes")],
+    },
 ];
+
+/// Une question : son chapitre, puis sa place dedans.
+type Place = (usize, usize);
+
+/// La question qu'ouvre une des touches enfoncées.
+fn shortcut(pressed: Keys) -> Option<Place> {
+    let tiles = |section: &Section| section.tiles.iter().position(|t| pressed.contains(t.key));
+    SECTIONS.iter().enumerate().find_map(|(i, section)| Some((i, tiles(section)?)))
+}
 
 #[derive(Clone, Copy)]
 enum Screen {
@@ -109,7 +152,7 @@ enum Screen {
 
 /// Le dernier résultat et ce qui l'a donné, pour le rouvrir sans le recalculer.
 struct Kept {
-    tile: usize,
+    tile: Place,
     expr: Text<64>,
     /// Le point, l'intervalle ou le second membre, selon la question.
     detail: Text<32>,
@@ -127,7 +170,7 @@ static HELP: [(&str, &str); 12] = [
     ("Outils", "Passer au thème "),
     ("Retour", "Revenir, effacer, stopper, quitter"),
     ("Haut", "Accueil : historique"),
-    ("1 à 8", "Accueil : ouvrir une question"),
+    ("1 à 8", "Accueil, après EXE : une question"),
     ("i", "Accueil : nombres complexes"),
     ("EXE", "Résultat : étapes, tableau, courbe"),
     ("Var", "Résultat : autre point ou bornes"),
@@ -171,7 +214,7 @@ pub struct App<'a> {
     previous: Keys,
     /// Retour vient d'arrêter un calcul.
     stopped: bool,
-    tile: usize,
+    tile: Place,
     /// Sur l'accueil : la grille est active, et non le champ f(x).
     choosing: bool,
     expr: Input<64>,
@@ -203,7 +246,7 @@ impl<'a> App<'a> {
             held: 0,
             previous: Keys::default(),
             stopped: false,
-            tile: 0,
+            tile: (0, 0),
             choosing: false,
             expr: Input::default(),
             point: Input::default(),
@@ -291,8 +334,18 @@ impl<'a> App<'a> {
         matches!(self.screen, Screen::Home) && !self.help && !self.choosing && self.expr.is_empty()
     }
 
+    fn tile(&self) -> &'static Tile {
+        &SECTIONS[self.tile.0].tiles[self.tile.1]
+    }
+
+    /// Le premier chapitre qu'on peut ouvrir : sans fonction, certains n'ont pas de sens.
+    fn first_section(&self) -> usize {
+        let usable = |section: &Section| !section.uses_f || !self.expr.is_empty();
+        SECTIONS.iter().position(usable).unwrap_or(0)
+    }
+
     fn question(&self) -> Question {
-        TILES[self.tile].question
+        self.tile().question
     }
 
     /// La question a-t-elle un point, un intervalle ou un second membre ?
@@ -419,12 +472,17 @@ impl<'a> App<'a> {
 
     fn handle_home(&mut self, pressed: Keys, enter: bool) {
         if pressed.contains(Key::Imaginary) {
-            self.open_complex();
+            self.continue_with_i();
             return;
         }
+        let first = self.first_section();
         if !self.choosing {
             if enter || pressed.contains(Key::Down) {
-                self.choosing = !self.expr.is_empty();
+                self.choosing = true;
+                // Avec une fonction, on part des questions qui portent dessus.
+                if SECTIONS[self.tile.0].uses_f != SECTIONS[first].uses_f {
+                    self.tile = (first, 0);
+                }
             } else if pressed.contains(Key::Up) {
                 if !self.memory.history.items().is_empty() {
                     self.screen = Screen::History(0);
@@ -436,35 +494,45 @@ impl<'a> App<'a> {
             }
             return;
         }
-        let shortcut = TILE_KEYS.iter().position(|&key| pressed.contains(key));
-        if let Some(tile) = shortcut {
+        let (section, column) = self.tile;
+        let last = |section: usize| SECTIONS[section].tiles.len() - 1;
+        if let Some(tile) = shortcut(pressed).filter(|tile| tile.0 >= first) {
             self.tile = tile;
-        }
-        if enter || shortcut.is_some() {
-            if self.asks_first() {
-                self.screen = Screen::Detail;
-            } else {
-                self.compute();
-            }
-        } else if pressed.contains(Key::Back) || (pressed.contains(Key::Up) && self.tile < 2) {
+            self.open();
+        } else if enter {
+            self.open();
+        } else if pressed.contains(Key::Back) || (pressed.contains(Key::Up) && section <= first) {
             self.choosing = false;
         } else if pressed.contains(Key::Up) {
-            self.tile -= 2;
+            self.tile = (section - 1, column.min(last(section - 1)));
         } else if pressed.contains(Key::Down) {
-            self.tile += if self.tile + 2 < TILES.len() { 2 } else { 0 };
+            let next = (section + 1).min(SECTIONS.len() - 1);
+            self.tile = (next, column.min(last(next)));
         } else if pressed.contains(Key::Left) {
-            self.tile -= self.tile % 2;
+            self.tile.1 = column.saturating_sub(1);
         } else if pressed.contains(Key::Right) {
-            self.tile |= 1;
-        } else if pressed.contains(Key::Zero) || pressed.contains(Key::Nine) {
+            self.tile.1 = (column + 1).min(last(section));
+        } else if !self.expr.is_empty() && is_digit(pressed) {
             // Sans question : ne pas l'écrire dans f(x), à côté des raccourcis.
         } else {
             self.type_in(pressed);
         }
     }
 
+    /// Ouvre la question choisie.
+    fn open(&mut self) {
+        if self.question() == Question::Complex {
+            self.choosing = false;
+            self.screen = Screen::Complex("");
+        } else if self.asks_first() {
+            self.screen = Screen::Detail;
+        } else {
+            self.compute();
+        }
+    }
+
     /// Un calcul commencé dans le champ f(x), sans x, continue avec i.
-    fn open_complex(&mut self) {
+    fn continue_with_i(&mut self) {
         let expr = self.expr.as_bytes();
         let has_x = (0..expr.len()).any(|i| expr[i] == b'x' && !expr[..i].ends_with(b"e"));
         if !expr.is_empty() && !has_x {
@@ -910,7 +978,7 @@ impl<'a> App<'a> {
         if scrolled || changed && !matches!(self.screen, Screen::Table(_) | Screen::Curve(_)) {
             ui::clear();
         }
-        let name = TILES[self.tile].name;
+        let name = self.tile().name;
         ui::title(match self.screen {
             Screen::Home => "rad",
             Screen::History(_) => "Historique",
@@ -1044,37 +1112,40 @@ impl<'a> App<'a> {
             ui::arrow(ui::WIDTH - 88, 36, ui::WIDTH - 88, 27, 5, color);
         }
         self.draw_field();
-        small("Que veux-tu savoir ?", 10, 84, MUTED, BACKGROUND);
-        small_right("i : complexes", ui::WIDTH - 10, 84, MUTED, BACKGROUND);
-        for (i, tile) in TILES.iter().enumerate() {
-            let selected = self.choosing && i == self.tile;
-            let (x, y) = (8 + i as i32 % 2 * 154, 102 + i as i32 / 2 * 30);
-            let bg = if selected { SELECTED } else { PANEL };
-            let hint = if selected { ui::ACCENT } else { MUTED };
-            rect(x, y, 150, 27, bg);
-            frame(x, y, 150, 27, if selected { ui::ACCENT } else { ui::LINE });
-            if selected {
-                frame(x + 1, y + 1, 148, 25, ui::ACCENT);
-            }
-            // Pendant la saisie, un chiffre s'écrit dans f(x).
-            if self.choosing {
-                let number = [b'1' + i as u8];
-                small(core::str::from_utf8(&number).unwrap_or(""), x + 7, y + 6, ui::ACCENT, bg);
-            }
-            small(tile.name, x + 20, y + 6, TEXT, bg);
-            small_right(tile.hint, x + 142, y + 6, hint, bg);
-            if tile.question == Question::Study(Kind::Variation) {
-                ui::arrow(x + 112, y + 17, x + 122, y + 7, 5, hint);
-                ui::arrow(x + 128, y + 7, x + 138, y + 17, 5, hint);
+        for (i, section) in SECTIONS.iter().enumerate() {
+            let y = 80 + 35 * i as i32;
+            small(section.name, 10, y, MUTED, BACKGROUND);
+            for (j, tile) in section.tiles.iter().enumerate() {
+                self.draw_tile(tile, (i, j), 8 + 103 * j as i32, y + 15);
             }
         }
-        if self.choosing {
+        if self.choosing && self.expr.is_empty() {
+            ui::help("EXE : ouvrir", "", "Retour : écrire f(x)");
+        } else if self.choosing {
             ui::help("EXE ou 1-8 : ouvrir", "", "Retour : modifier f(x)");
         } else if self.can_quit() {
             ui::help("shift : aide", "", "Retour : quitter");
         } else {
             ui::help("EXE : choisir", "", "Retour : effacer");
         }
+    }
+
+    fn draw_tile(&self, tile: &Tile, place: Place, x: i32, y: i32) {
+        const WIDTH: i32 = 98;
+        const HEIGHT: i32 = 19;
+        let usable = place.0 >= self.first_section();
+        let selected = self.choosing && place == self.tile;
+        let bg = if selected { SELECTED } else { PANEL };
+        rect(x, y, WIDTH, HEIGHT, bg);
+        frame(x, y, WIDTH, HEIGHT, if selected { ui::ACCENT } else { ui::LINE });
+        if selected {
+            frame(x + 1, y + 1, WIDTH - 2, HEIGHT - 2, ui::ACCENT);
+        }
+        // Pendant la saisie, un chiffre s'écrit dans f(x) ; `i` marche toujours.
+        if usable && (self.choosing || tile.key as u8 == Key::Imaginary as u8) {
+            small(tile.mark, x + 6, y + 3, ui::ACCENT, bg);
+        }
+        small(tile.name, x + 18, y + 3, if usable { TEXT } else { MUTED }, bg);
     }
 
     fn draw_history(&self, selected: usize) {
@@ -1341,6 +1412,11 @@ fn draw_verdict(verdict: Verdict) {
     rect(8, 180, ui::WIDTH - 16, 32, tint);
     rect(8, 180, 4, 32, color);
     small(message, 20, 189, color, tint);
+}
+
+/// Un chiffre est-il enfoncé ?
+fn is_digit(pressed: Keys) -> bool {
+    INPUT_KEYS[..10].iter().any(|&(key, _)| pressed.contains(key))
 }
 
 /// Applique les touches de saisie à un champ.

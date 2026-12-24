@@ -56,82 +56,85 @@ KEYS |= dict(zip("789()456*/123+-0.,", [30, 31, 32, 33, 34, 36, 37, 38, 39, 40, 
 # Chaque calcul part d'une application neuve et la quitte avec Retour.
 SESSIONS = [
     # Dérivées.
-    "xp3-3x+1!!====",
-    "xp9+xp8+xp7+xp6+xp5+xp4+xp3+xp2+x+1!!====",
-    "((((((x+1)*x+2)*x+3)*x+4)*x+5)*x+6)*x!!====",
-    "xpx*exp2+1)*lx)/(1+sx)p2)!!====",
-    "x+*2!!===",
+    "xp3-3x+1!1====",
+    "xp9+xp8+xp7+xp6+xp5+xp4+xp3+xp2+x+1!1====",
+    "((((((x+1)*x+2)*x+3)*x+4)*x+5)*x+6)*x!1====",
+    "xpx*exp2+1)*lx)/(1+sx)p2)!1====",
+    "x+*2!1===",
     # Primitive, équation, limite.
-    "3xp4-2x+1!>!====",
-    "xp2-5x+6!v!====",
-    "sx)/x!v>!0!====",
+    "3xp4-2x+1!8====",
+    "xp2-5x+6!4====",
+    "sx)/x!70!====",
     # Les mêmes, plus longues à calculer, puis une primitive confiée à l'IA.
-    "xp2*exp2x)*s3x)!>!====",
-    "tx)-1!v!====",
-    "xp3-x-1!v!====",
-    "lx)/(xp2+1)!>!====",
+    "xp2*exp2x)*s3x)!8====",
+    "tx)-1!4====",
+    "xp3-x-1!4====",
+    "lx)/(xp2+1)!8====",
     # Une primitive qui ne s'écrit pas avec les fonctions usuelles.
-    "xtx)!>!====",
-    "e-xp2)*cx)!>!====",
-    "lx)/(x+1)!>!====",
+    "xtx)!8====",
+    "e-xp2)*cx)!8====",
+    "lx)/(x+1)!8====",
     # Sa valeur approchée entre deux bornes, corrigées, puis hors du domaine de f.
-    "xtx)!>!!0,1!====",
-    "xtx)!>!!0,V!======",
-    "xtx)!>!!0,2!V=====",
-    "rxp3+1)!>!!2,0!====",
+    "xtx)!8!0,1!====",
+    "xtx)!8!0,V!======",
+    "xtx)!8!0,2!V=====",
+    "rxp3+1)!8!2,0!====",
     # Étapes de calcul, jusqu'en bas.
-    "xp2*exp3x)!!!vvvvvvvv^=====",
-    "xp3-6xp2+11x-6!v!!vvvvvvvvvvvvvv=====",
-    "xp2*sx)!>!!vvvvvvvvvv=====",
-    "lxp2-3x+1)!v!!vvvvvvvvvvvvvv=====",
-    "(xp2-4)/(x-2)!v>!2!!vvv=====",
-    "((x+1)*exp2x)*sx))/(1+xp2)!!!vvvvvvvvvvvvvvvv=====",
+    "xp2*exp3x)!1!vvvvvvvv^=====",
+    "xp3-6xp2+11x-6!4!vvvvvvvvvvvvvv=====",
+    "xp2*sx)!8!vvvvvvvvvv=====",
+    "lxp2-3x+1)!4!vvvvvvvvvvvvvv=====",
+    "(xp2-4)/(x-2)!72!!vvv=====",
+    "((x+1)*exp2x)*sx))/(1+xp2)!1!vvvvvvvvvvvvvvvv=====",
     # Tableaux et courbes.
-    "xp2-5x+6!vv!>>!>!V0,5!====",
-    "xp3-3x+1!vv>!>>!<!====",
-    "xp3-3x+1!vv!!>>>>><<<<<=====",
-    "1/(xp2-1)!vv>!!>>>><<<<=====",
-    "sx)!vv!V0,9P!>>!<<<>>>>>>=====",
-    "tx)+1/(x-1)!vv>!>>!<!====",
-    "xp9-xp7+3xp5-x+1!vv>!>>!=====",
+    "xp2-5x+6!6>>!>!V0,5!====",
+    "xp3-3x+1!3>>!<!====",
+    "xp3-3x+1!6!>>>>><<<<<=====",
+    "1/(xp2-1)!3!>>>><<<<=====",
+    "sx)!6V0,9P!>>!<<<>>>>>>=====",
+    "tx)+1/(x-1)!3>>!<!====",
+    "xp9-xp7+3xp5-x+1!3>>!=====",
     # Inéquations, avec le tableau et la courbe.
-    "xp2-5x+6!vvv!!v!!>======",
-    "(x+1)/(x-2)!vvv!v4-x/2!vv!>!======",
-    "(sx)+cx))*e-x)!vvv!vv1/2!vvvv!!======",
+    "xp2-5x+6!5!v!!>======",
+    "(x+1)/(x-2)!5v4-x/2!vv!>!======",
+    "(sx)+cx))*e-x)!5vv1/2!vvvv!!======",
     # Tangentes, avec la courbe, le zoom et le retour au cadrage de départ.
-    "xp3-3x+1!vvv>!2!v!>>>+v======",
-    "sx)*e-x)!vvv>!P/4!vvvv!<<<o>o--======",
-    "r(xp2+1)/x)!vvv>!1!!=V-2!!===",
-    "rx)!vvv>!0!!=====",
+    "xp3-3x+1!22!v!>>>+v======",
+    "sx)*e-x)!2P/4!vvvv!<<<o>o--======",
+    "r(xp2+1)/x)!21!!=V-2!!===",
+    "rx)!20!!=====",
     # Nombres complexes.
     "(1+2i)(3-i)!vvvvvvvv^====",
     "((1+r3)i)/(1-i))p5+e2iP/3)!vvvvvvvvvvvvvvvvvvvv====",
     "i/(i-i)!<x!!===",
-    "xp2+x+1!v!!vvvvvvvv=====",
+    "xp2+x+1!4!vvvvvvvv=====",
     # Fautes de saisie, corrigées aussitôt.
-    "x+*2!!T3!!====",
-    "xp2-1!vv!V3,1!!T====",
-    # Raccourcis de la grille ; 9 et 0 n'y font rien.
-    "xp2-5x+6!901=2=6=81!=4====",
+    "x+*2!1T3!!====",
+    "xp2-1!6V3,1!!T====",
+    # Raccourcis de la grille ; 0 n'y fait rien.
+    "xp2-5x+6!01=8=3=21!=7====",
+    # Les flèches dans la grille, puis les chapitres sans fonction.
+    "xp2-5x+6!>>vv^<<v!=<v>^vvv>^^^^v!====",
+    "v>^v!2+i!===!==",
     # Aide des touches, par-dessus l'accueil, un tableau et une courbe.
-    "HTT=xp2-5x+6!5HvH=!HoH!>=====",
+    "HTT=xp2-5x+6!6HvH=!HoH!>=====",
     # Calculs arrêtés : par l'IA, sans elle, un tableau et une inéquation, puis recommencés.
-    "lx)/(xp2+1)!2#2====",
-    "tx)-1!3#3====",
-    "e-xp2)!>!!0,99!#!====",
-    "tx)+1/(x-1)!6#5#7!#!====",
+    "lx)/(xp2+1)!8#8====",
+    "tx)-1!4#4====",
+    "e-xp2)!8!0,99!#!====",
+    "tx)+1/(x-1)!3#6#5!#!====",
     # Fractions modifiées au milieu, et une expression qui défile.
-    "1/(1/(1/x+1)+2)<<<<<<<<<<<x>>>>>>!!====",
-    "x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x<<<<<<<<<<!!====",
+    "1/(1/(1/x+1)+2)<<<<<<<<<<<x>>>>>>!1====",
+    "x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x<<<<<<<<<<!1====",
     # Zoom, curseur libre, thème sombre et historique.
-    "xp3-3x+1!vv>!!++>>o>>>^v--<<<======",
-    "Ttx)!vv!!-o>>>>T-<<<======",
-    "xp2/(xp2+1)!!===((1/2)px+r(x/(x+1)))/(1/x)!!===^v!==",
+    "xp3-3x+1!3!++>>o>>>^v--<<<======",
+    "Ttx)!6!-o>>>>T-<<<======",
+    "xp2/(xp2+1)!1===((1/2)px+r(x/(x+1)))/(1/x)!!===^v!==",
 ]
 
 # Une primitive par l'IA, une autre et deux équations sans elle, une intégrale, un tableau et
 # sa courbe, la même avec 8 flèches, puis avec deux zooms. Enfin, la saisie seule.
-SPEEDS = ["lx)/(xp2+1)!>!====", "xp2*sx)!>!====", "tx)-1!v!====", "xp3-x-1!v!====", "xtx)!>!!0,1!====", "sx)+x!vv>!!=====", "sx)+x!vv>!!>>>><<<<=====", "sx)+x!vv>!!++======", "xp3-3x+1=="]
+SPEEDS = ["lx)/(xp2+1)!8====", "xp2*sx)!8====", "tx)-1!4====", "xp3-x-1!4====", "xtx)!8!0,1!====", "sx)+x!3!=====", "sx)+x!3!>>>><<<<=====", "sx)+x!3!++======", "xp3-3x+1=="]
 
 
 class Calculator:
@@ -317,19 +320,19 @@ def check_loading():
 
 # Un calcul, de quoi le demander, de quoi le redemander, et le nombre de calculs attendu.
 REOPENED = [
-    ("lx)/(xp2+1)!", "2", "=2", 1),
-    ("tx)-1!", "3", "=!", 1),
+    ("lx)/(xp2+1)!", "8", "=8", 1),
+    ("tx)-1!", "4", "=!", 1),
     ("xp3-3x+1!", "1", "=^+1!1", 2),
     ("xp3-3x+1!", "1", "=^!1", 1),
-    ("xp3-3x+1!", "6", "!!v=!", 1),
-    ("sx)/x!4", "0!", "=4!", 1),
-    ("sx)/x!4", "0!", "=4+1!", 2),
-    ("xp2-5x+6!7", "!", "!!===7!", 1),
-    ("xp2-5x+6!7", "!", "=7v!", 2),
-    ("xp2-5x+6!7", "!", "=71!", 2),
-    ("xp2!8", "1!", "!!=8!", 1),
-    ("xp2-1!", "5", "V0,5!", 2),
-    ("xp2+1!", "1", "=2=1", 3),
+    ("xp3-3x+1!", "3", "!!v=!", 1),
+    ("sx)/x!7", "0!", "=7!", 1),
+    ("sx)/x!7", "0!", "=7+1!", 2),
+    ("xp2-5x+6!5", "!", "!!===5!", 1),
+    ("xp2-5x+6!5", "!", "=5v!", 2),
+    ("xp2-5x+6!5", "!", "=51!", 2),
+    ("xp2!2", "1!", "!!=2!", 1),
+    ("xp2-1!", "6", "V0,5!", 2),
+    ("xp2+1!", "1", "=8=1", 3),
 ]
 
 

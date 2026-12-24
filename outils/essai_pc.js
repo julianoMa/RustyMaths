@@ -52,7 +52,7 @@ const [page_pc, dossier] = process.argv.slice(2);
   await touches("Enter");
   await ecran("etapes");
   await retour(3);
-  await touches("Enter", "ArrowDown", "ArrowDown", "ArrowRight", "Enter");
+  await touches("Enter", "ArrowRight", "ArrowRight", "Enter");
   await ecran("variations");
   await touches("Enter");
   await ecran("courbe");
@@ -70,13 +70,13 @@ const [page_pc, dossier] = process.argv.slice(2);
   };
   await relancer();
   await page.keyboard.type("x^2-5x+6");
-  await touches("Enter", "ArrowDown", "ArrowDown", "ArrowDown", "Enter");
+  await touches("Enter", "5");
   await ecran("inequation-saisie");
   await touches("Enter");
   await ecran("inequation");
   await relancer();
   await page.keyboard.type("x^3-3x+1");
-  await touches("Enter", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowRight", "Enter", "2", "Enter");
+  await touches("Enter", "2", "2", "Enter");
   await ecran("tangente");
   await touches("Enter");
   await ecran("tangente-courbe");
@@ -96,12 +96,12 @@ const [page_pc, dossier] = process.argv.slice(2);
   await touches("Enter", "ArrowDown", "Enter");
   await ecran("racines-complexes");
 
-  // Un chiffre ouvre une question de la grille : 6 pour les variations.
+  // Un chiffre ouvre une question de la grille : 3 pour les variations.
   await relancer();
   await page.keyboard.type("x^3-3x+1");
   await touches("Enter");
   await ecran("grille");
-  await touches("6");
+  await touches("3");
   await ecran("raccourci");
 
   // L'aide des touches, ouverte puis fermée.
@@ -124,7 +124,7 @@ const [page_pc, dossier] = process.argv.slice(2);
   // Une primitive confiée à l'IA, qui se trompe : la réponse reste cachée.
   await relancer();
   await page.keyboard.type("lx)/(x^2+1)");
-  await touches("Enter", "ArrowRight");
+  await touches("Enter", "ArrowDown", "ArrowDown", "ArrowRight");
   await ecran("ia-saisie");
   const debut = Date.now();
   await touches("Enter");
@@ -136,7 +136,7 @@ const [page_pc, dossier] = process.argv.slice(2);
   await clic(HOME);
   await page.waitForFunction(() => app);
   for (const touche of [X, TAN, X, FERMANTE, EXE]) await clic(touche);
-  await touches("ArrowRight");
+  await touches("ArrowDown", "ArrowDown", "ArrowRight");
   await ecran("souris");
   await clic(EXE);
   await ecran("sans-primitive");

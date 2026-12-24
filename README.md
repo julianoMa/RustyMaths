@@ -75,8 +75,8 @@ RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est p
 ## Utilisation
 
 1. Tape ta fonction, par exemple `x^3-3x+1`, puis appuie sur `EXE`.
-2. Choisis une question avec les flèches, puis appuie sur `EXE`. Plus rapide : tape son
-   numéro, de `1` à `8`.
+2. Choisis une question avec les flèches, puis appuie sur `EXE`. Elles sont rangées par
+   chapitres. Plus rapide : tape son numéro, de `1` à `8`.
 3. Appuie sur `Retour` pour revenir en arrière.
 
 **Écrire une fraction ou une puissance.** Tape `/` ou `^` : la formule se dessine comme sur
@@ -101,8 +101,8 @@ solutions, puis le tableau de signe qui les justifie.
 **Trouver une tangente.** Choisis `Tangente` et tape l'abscisse du point, comme `2` ou `π/4`.
 L'équation s'affiche avec le calcul, puis `EXE` trace la tangente en vert sur la courbe.
 
-**Calculer avec des nombres complexes.** Sur l'écran d'accueil, appuie sur la touche `i`, puis
-tape ton calcul, comme `(1+2i)(3-i)` ou `2exp(iπ/3)`. `EXE` donne les étapes, le conjugué, le
+**Calculer avec des nombres complexes.** Sur l'écran d'accueil, appuie sur la touche `i`, ou
+choisis `Complexes` avec `↓`, même sans fonction, puis tape ton calcul, comme `(1+2i)(3-i)` ou `2exp(iπ/3)`. `EXE` donne les étapes, le conjugué, le
 module, l'argument et les formes algébrique, trigonométrique et exponentielle. Les équations
 du second degré donnent aussi leurs solutions complexes quand le discriminant est négatif.
 
