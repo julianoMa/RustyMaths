@@ -61,6 +61,14 @@ pub fn rounded(x: f64) -> Text<16> {
     decimal(x, 7)
 }
 
+/// Nombre écrit sur un axe gradué tous les `step` : assez de chiffres pour distinguer deux
+/// graduations voisines.
+pub fn graduation(value: f64, step: f64) -> Text<16> {
+    let exponent = |x: f64| libm::floor(libm::log10(abs(x))) as i32;
+    let digits = if value == 0.0 { 1 } else { exponent(value) - exponent(step) + 1 };
+    decimal(value, digits.clamp(7, 12))
+}
+
 /// Écriture décimale arrondie à `digits` chiffres significatifs.
 fn decimal(x: f64, digits: i32) -> Text<16> {
     let mut out = Text::new();
@@ -339,6 +347,20 @@ mod tests {
         // Une valeur mal connue ne donne pas de forme compliquée.
         assert_eq!(Label::new(Num::new(0.333333, 1e-6)).exact.as_str(), "1/3");
         assert_eq!(Label::new(Num::new(1.41421, 1e-5)).exact.as_str(), "");
+    }
+
+    #[test]
+    fn graduations() {
+        for (value, step, expected) in [
+            (0.0, 0.5, "0"),
+            (3.0 * 0.1, 0.1, "0.3"),
+            (-1.5, 0.5, "-1.5"),
+            (4000.0, 1000.0, "4000"),
+            (1000.0002, 1e-4, "1000.0002"),
+            (-3e9, 1e9, "-3E9"),
+        ] {
+            assert_eq!(graduation(value, step).as_str(), expected);
+        }
     }
 
     #[test]

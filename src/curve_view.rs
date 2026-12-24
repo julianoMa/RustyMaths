@@ -1,11 +1,10 @@
 //! Courbe de la fonction étudiée, en plein écran ou sous un tableau de signe.
-use rustymaths::label;
 use rustymaths::study::{Column, Kind, Mark, Table, Tangent, Trace, Value, Workspace, Zone};
+use rustymaths::text::Text;
+use rustymaths::{label, pretty};
 
 use crate::table_view;
-use crate::ui::{
-    self, rect, small, small_right, Color, BACKGROUND, LINE, MUTED, PANEL, TEXT, WIDTH,
-};
+use crate::ui::{self, rect, small, Color, BACKGROUND, LINE, MUTED, PANEL, TEXT, WIDTH};
 
 const GRID: Color = Color::new((228, 230, 238), (42, 46, 60));
 
@@ -236,16 +235,108 @@ fn grid_step(span: f64) -> f64 {
     [1.0, 2.0, 5.0].into_iter().find(|m| m * power >= raw).unwrap_or(10.0) * power
 }
 
-/// Lignes de la grille entre `low` et `high`.
-fn grid(low: f64, high: f64, mut line: impl FnMut(f64)) {
+/// Lignes de la grille entre `low` et `high` : leur rang depuis zéro, et leur valeur.
+fn grid(low: f64, high: f64, mut line: impl FnMut(i64, f64)) {
     let step = grid_step(high - low);
     let first = libm::ceil(low / step);
     for i in 0..12 {
-        let value = (first + i as f64) * step;
-        if value > high {
+        let rank = first + i as f64;
+        if rank * step > high {
             break;
         }
-        line(value);
+        line(rank as i64, rank * step);
+    }
+}
+
+/// Hauteur d'un nombre écrit sur un axe.
+const DIGIT: i32 = 14;
+
+/// Nombres écrits le long des axes, ou au bord du cadre quand un axe n'est pas visible.
+struct Numbers {
+    items: [(Text<16>, i32, i32); 25],
+    len: usize,
+}
+
+impl Numbers {
+    fn new(view: &View, samples: &Samples) -> Self {
+        let mut numbers = Self { items: [(Text::new(), 0, 0); 25], len: 0 };
+        let width = |text: &Text<16>| pretty::width(text.as_bytes(), false);
+        // Largeur du plus long nombre, et un rang sur combien est écrit pour qu'ils ne se
+        // touchent pas.
+        let spacing = |low: f64, high: f64, pixels: i32, height: Option<i32>| {
+            let step = grid_step(high - low);
+            let mut widest = 0;
+            grid(low, high, |_, value| {
+                widest = widest.max(width(&label::graduation(value, step)));
+            });
+            let gap = (step / (high - low) * pixels as f64) as i32;
+            let size = height.unwrap_or(widest + 8);
+            let every = [1, 2, 5].into_iter().find(|n| n * gap >= size).unwrap_or(10);
+            (step, widest, every as i64)
+        };
+
+        // Les ordonnées, à gauche de l'axe s'il y a la place.
+        let (low, high) = (samples.low as f64, samples.high as f64);
+        let (step, widest, every) = spacing(low, high, AREA.bottom - AREA.top, Some(DIGIT + 4));
+        let axis = view.px(0.0).clamp(0, WIDTH - 1);
+        let beside = |width: i32| if axis > widest + 4 { axis - 2 - width } else { axis + 4 };
+        let line = samples.y(0.0);
+        let row = if line + 2 + DIGIT <= AREA.bottom { line + 2 } else { line - DIGIT };
+        grid(low, high, |rank, value| {
+            let y = samples.y(value as f32) - DIGIT / 2;
+            let inside = y >= AREA.top && y + DIGIT <= AREA.bottom;
+            if rank % every == 0 && inside && (y - row).abs() >= DIGIT {
+                let text = label::graduation(value, step);
+                numbers.push(text, beside(width(&text)), y);
+            }
+        });
+
+        // Les abscisses, sous l'axe. Le zéro commun aux deux axes est dans leur angle.
+        let (low, high) = (view.low, view.x_at(WIDTH - 1));
+        let (step, _, every) = spacing(low, high, WIDTH, None);
+        let corner = beside(pretty::SMALL);
+        let has_zero = low <= 0.0 && high >= 0.0;
+        if has_zero {
+            numbers.push(label::graduation(0.0, step), corner, row);
+        }
+        grid(low, high, |rank, value| {
+            let text = label::graduation(value, step);
+            let width = width(&text);
+            let x = view.px(value) - width / 2;
+            let clear = !has_zero || x > corner + pretty::SMALL + 3 || x + width + 3 < corner;
+            if rank != 0 && rank % every == 0 && x > 0 && x + width < WIDTH && clear {
+                numbers.push(text, x, row);
+            }
+        });
+        numbers
+    }
+
+    fn push(&mut self, text: Text<16>, x: i32, y: i32) {
+        if let Some(item) = self.items.get_mut(self.len) {
+            *item = (text, x, y);
+            self.len += 1;
+        }
+    }
+
+    /// Les nombres qui touchent la bande, avec leur abscisse, leur largeur et leur ordonnée.
+    fn within(&self, (from, to): Strip) -> impl Iterator<Item = (&[u8], i32, i32, i32)> {
+        self.items[..self.len]
+            .iter()
+            .map(|(text, x, y)| (text.as_bytes(), *x, pretty::width(text.as_bytes(), false), *y))
+            .filter(move |&(_, x, width, _)| x < to && x + width > from)
+    }
+
+    /// Un nombre ne se dessine qu'en entier : élargit la bande à ceux qu'elle touche.
+    fn widen(&self, mut strip: Strip) -> Strip {
+        loop {
+            let (from, to) = self
+                .within(strip)
+                .fold(strip, |(from, to), (_, x, width, _)| (from.min(x), to.max(x + width)));
+            if (from, to) == strip {
+                return strip;
+            }
+            strip = (from, to);
+        }
     }
 }
 
@@ -528,14 +619,6 @@ fn draw_detail(work: &mut Workspace, selected: usize, view: &View) {
     rect(0, TOP, WIDTH, ui::BOTTOM - TOP, BACKGROUND);
     rect(4, TOP, WIDTH - 8, 50, PANEL);
     small("Curseur libre", 10, TOP + 2, ui::ACCENT, PANEL);
-    // La taille d'un carreau remplace les graduations.
-    let steps = [grid_step(view.scale * (WIDTH - 1) as f64), grid_step(height)];
-    let [wide, tall] = steps.map(label::rounded);
-    let mut right = WIDTH - 10;
-    for part in [tall.as_str(), " × ", wide.as_str(), "carreau "] {
-        small_right(part, right, TOP + 2, MUTED, PANEL);
-        right -= ui::small_width(part);
-    }
     let end = small("x = ", 10, TOP + 18, TEXT, PANEL);
     small(label::rounded(x).as_str(), end, TOP + 18, TEXT, PANEL);
     if let Some(y) = view.tangent.and_then(|line| line.y(x)) {
@@ -591,14 +674,16 @@ fn draw_line(line: Tangent, samples: &Samples, view: &View, (from, to): Strip) {
 
 /// Dessine une bande de la courbe, fond compris.
 fn plot(work: &mut Workspace, selected: usize, view: &View, strip: Strip) {
-    let (from, to) = strip;
-    if from >= to {
+    if strip.0 >= strip.1 {
         return;
     }
     let (low, high) = (view.low, view.x_at(WIDTH - 1));
     let x_at = |px: i32| Some(view.x_at(px));
 
     let samples = Samples::new(work, FULL, AREA, 0, x_at);
+    let numbers = Numbers::new(view, &samples);
+    let strip = numbers.widen(strip);
+    let (from, to) = strip;
     let height = AREA.bottom - AREA.top;
     let vertical = |x: f64, y: i32, height: i32, color: Color| {
         let x = view.px(x);
@@ -608,13 +693,16 @@ fn plot(work: &mut Workspace, selected: usize, view: &View, strip: Strip) {
     };
 
     rect(from, AREA.top, to - from, height, BACKGROUND);
-    grid(low, high, |x| vertical(x, AREA.top, height, GRID));
-    grid(samples.low as f64, samples.high as f64, |y| {
+    grid(low, high, |_, x| vertical(x, AREA.top, height, GRID));
+    grid(samples.low as f64, samples.high as f64, |_, y| {
         rect(from, samples.y(y as f32), to - from, 1, GRID);
     });
     vertical(0.0, AREA.top, height, MUTED);
     if samples.shows(0.0) {
         rect(from, samples.y(0.0), to - from, 1, MUTED);
+    }
+    for (text, x, _, y) in numbers.within(strip) {
+        ui::math(text, x, y, false, MUTED, BACKGROUND);
     }
 
     // Asymptotes verticales, puis repère du point mis en avant.

@@ -131,7 +131,8 @@ eux quand la calculatrice est réinitialisée. S'il n'y a plus de place, rien n'
 <br>
 
 - `≈` annonce une valeur arrondie.
-- Sur la courbe, la partie grise est hors de l'intervalle étudié.
+- Sur la courbe, la partie grise est hors de l'intervalle étudié. Les nombres sont écrits le
+  long des axes, ou au bord de l'écran quand un axe n'est pas visible.
 - `?` annonce une limite que l'application n'a pas trouvée.
 - Une double barre marque un point où la fonction n'est pas définie, ou pas dérivable
   sur la ligne de f'.
