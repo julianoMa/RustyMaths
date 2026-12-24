@@ -33,7 +33,7 @@ const ZONE: i32 = 26;
 const DETAIL_TOP: i32 = 171;
 
 type Label = Text<24>;
-const LOOK: Look = Look { large: false, flat: false };
+const LOOK: Look = Look::new(false, false);
 
 /// Les valeurs sont centrées sur leur axe, les fractions comprises.
 fn label(text: &Label, x: i32, axis: i32, bg: Color) {

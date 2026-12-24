@@ -78,6 +78,10 @@ RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est p
 2. Choisis une question avec les flèches, puis appuie sur `EXE`.
 3. Appuie sur `Retour` pour revenir en arrière.
 
+**Écrire une fraction ou une puissance.** Tape `/` ou `^` : la formule se dessine comme sur
+papier, et une petite case montre ce qui manque. Mets des parenthèses quand il y a plusieurs
+termes, comme `(x+1)/(x-1)` ou `x^(1/2)`. Pour sortir de la fraction, tape `+`, `-` ou `*`.
+
 **Corriger une faute.** Si la formule est mal écrite, une flèche montre l'endroit à corriger.
 Le curseur y est déjà : tape la suite ou efface.
 

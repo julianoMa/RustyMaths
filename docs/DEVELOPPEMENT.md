@@ -86,7 +86,7 @@ fichier et la place prise sur la calculatrice. Pour le refaire avec un `rustymat
 - `src/num.rs`, `src/label.rs` : nombres avec marge d'erreur, écriture exacte
 - `src/memory.rs` : mémoire partagée entre le modèle et les tableaux
 - `src/pretty.rs`, `src/input.rs` : symboles et exposants, champ de saisie
-- `src/layout.rs` : fractions et racines dessinées comme sur papier
+- `src/layout.rs` : fractions et racines dessinées comme sur papier, même pendant la saisie
 - `src/history.rs` : dernières fonctions étudiées
 - `src/save.rs` : thème et historique gardés à côté des scripts Python
 - `src/app.rs` : clavier et enchaînement des écrans

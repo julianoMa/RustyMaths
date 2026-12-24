@@ -9,7 +9,7 @@ const LEFT: i32 = 14;
 const RIGHT: i32 = WIDTH - 8;
 /// Hauteur d'une ligne de phrase.
 const LINE: i32 = 17;
-const FONT: Font = Font { large: false, flat: false };
+const FONT: Font = Font::new(false, false);
 
 /// Écrit une phrase en allant à la ligne entre les mots. Renvoie la fin et la
 /// dernière ligne.

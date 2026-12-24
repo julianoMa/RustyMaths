@@ -12,6 +12,17 @@ const MAX_DEPTH: usize = 7;
 pub trait Canvas {
     fn text(&mut self, text: &str, x: i32, y: i32, large: bool);
     fn rect(&mut self, x: i32, y: i32, width: i32, height: i32);
+    /// Place du curseur quand il est juste avant l'octet `at` du texte. Appelée pendant la
+    /// saisie seulement ; à la fin d'une fraction, d'abord pour le dénominateur.
+    fn caret(&mut self, _at: *const u8, _caret: Caret) {}
+}
+
+/// Trait vertical du curseur.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Caret {
+    pub x: i32,
+    pub top: i32,
+    pub height: i32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -19,6 +30,8 @@ pub struct Look {
     pub large: bool,
     /// Garde les fractions sur une ligne, comme `1/2`.
     pub flat: bool,
+    /// Pendant la saisie : toutes les parenthèses restent, et une case montre ce qui manque.
+    pub edit: bool,
 }
 
 /// Place prise par l'encre, de part et d'autre de l'axe : la hauteur du signe moins
@@ -42,6 +55,18 @@ impl Size {
 }
 
 impl Look {
+    pub const fn new(large: bool, flat: bool) -> Self {
+        Self { large, flat, edit: false }
+    }
+
+    fn style(self) -> Style {
+        if self.edit {
+            Style::Edit
+        } else {
+            Style::Read
+        }
+    }
+
     fn step(self) -> i32 {
         if self.large {
             LARGE
@@ -80,6 +105,35 @@ pub fn measure(text: &[u8], look: Look) -> Size {
 /// Dessine `text` à partir de `x`, centré sur la ligne `axis`.
 pub fn draw(text: &[u8], look: Look, x: i32, axis: i32, canvas: &mut dyn Canvas) -> Size {
     sum(text, look, MAX_DEPTH, x, axis, canvas)
+}
+
+/// Cherche la place du curseur.
+struct Locate {
+    start: usize,
+    cursor: usize,
+    found: Option<(usize, Caret)>,
+}
+
+impl Canvas for Locate {
+    fn text(&mut self, _: &str, _: i32, _: i32, _: bool) {}
+    fn rect(&mut self, _: i32, _: i32, _: i32, _: i32) {}
+    fn caret(&mut self, at: *const u8, caret: Caret) {
+        let at = (at as usize).wrapping_sub(self.start);
+        // La plus proche, et la première si plusieurs places conviennent.
+        if at <= self.cursor && self.found.is_none_or(|(best, _)| best < at) {
+            self.found = Some((at, caret));
+        }
+    }
+}
+
+/// Le curseur avant l'octet `cursor` de `text`, qui est dessiné à partir de `x = 0` et
+/// centré sur la ligne 0. `look` doit être celui d'une saisie.
+pub fn locate(text: &[u8], look: Look, cursor: usize) -> Caret {
+    let mut canvas = Locate { start: text.as_ptr() as usize, cursor, found: None };
+    let size = sum(text, look, MAX_DEPTH, 0, 0, &mut canvas);
+    let line = look.line();
+    let end = Caret { x: size.width, top: -line.up - 1, height: line.height() + 3 };
+    canvas.found.map_or(end, |(_, caret)| caret)
 }
 
 /// Fin du plus petit morceau qui commence en `from` et après lequel on peut aller à la
@@ -168,6 +222,10 @@ fn exponent_end(text: &[u8], mut at: usize) -> usize {
             at += 1;
         }
         let Some(&c) = text.get(at) else { return text.len() };
+        if matches!(c, b'*' | b'/' | b')' | b',') {
+            // Il manque l'exposant.
+            return at;
+        }
         if c.is_ascii_digit() || c == b'.' {
             while at < text.len() && matches!(text[at], b'0'..=b'9' | b'.') {
                 at += 1;
@@ -205,9 +263,11 @@ fn sum(text: &[u8], look: Look, depth: usize, x: i32, axis: i32, canvas: &mut dy
     let line = look.line();
     let mut row = Row { look, depth, x, axis, size: line, last: line, canvas };
     if depth == 0 {
-        for piece in pretty::pieces(text, Style::Read) {
+        for piece in pretty::pieces(text, look.style()) {
+            row.caret(&text[piece.at..]);
             row.piece(&piece, if piece.raised { 4 } else { 0 });
         }
+        row.caret(&text[text.len()..]);
         return row.size;
     }
     let (mut start, mut at) = (0, 0);
@@ -217,6 +277,7 @@ fn sum(text: &[u8], look: Look, depth: usize, x: i32, axis: i32, canvas: &mut dy
             continue;
         }
         row.term(&text[start..at]);
+        row.caret(&text[at..]);
         let long = [b"->", b"<=", b">="].iter().any(|s| text[at..].starts_with(*s));
         row.word(match text[at] {
             b'-' if long => "→",
@@ -232,6 +293,7 @@ fn sum(text: &[u8], look: Look, depth: usize, x: i32, axis: i32, canvas: &mut dy
             b'+' => "+",
             b'-' => "-",
             b'=' => "=",
+            b',' if look.edit => ",",
             b',' => " ; ",
             _ => "≈",
         });
@@ -245,6 +307,16 @@ fn sum(text: &[u8], look: Look, depth: usize, x: i32, axis: i32, canvas: &mut dy
 impl Row<'_> {
     fn end(&self) -> i32 {
         self.x + self.size.width
+    }
+
+    /// Le curseur peut être ici, avant le début de `rest`.
+    fn caret(&mut self, rest: &[u8]) {
+        if self.look.edit {
+            let line = self.look.line();
+            let top = self.axis - line.up - 1;
+            let caret = Caret { x: self.end(), top, height: line.height() + 3 };
+            self.canvas.caret(rest.as_ptr(), caret);
+        }
     }
 
     fn word(&mut self, text: &str) {
@@ -288,10 +360,17 @@ impl Row<'_> {
             while end < text.len() && text[end] != b'*' {
                 end = skip(text, end);
             }
-            let (num, den) = (strip(&text[..slash]), strip(&text[slash + 1..end]));
-            if !num.is_empty() && !den.is_empty() {
+            let (mut num, mut den) = (&text[..slash], &text[slash + 1..end]);
+            if !self.look.edit {
+                (num, den) = (strip(num), strip(den));
+            }
+            if self.look.edit || !num.is_empty() && !den.is_empty() {
                 self.fraction(num, den);
                 let mut rest = trim(&text[end..]);
+                if self.look.edit {
+                    self.factors(rest);
+                    return;
+                }
                 if let [b'*', after @ ..] = rest {
                     if matches!(trim(after), [c, ..] if c.is_ascii_alphabetic() || *c == b'(') {
                         self.size.width += 2;
@@ -305,14 +384,35 @@ impl Row<'_> {
         self.factors(text);
     }
 
+    /// Taille d'un côté d'une fraction, ou de la case qui le remplace.
+    fn measure_part(&self, text: &[u8]) -> Size {
+        let size = self.measure(text);
+        Size { width: if text.is_empty() { self.look.step() } else { size.width }, ..size }
+    }
+
+    /// Case à remplir, à la place d'un caractère.
+    fn empty(&mut self, x: i32, axis: i32, look: Look) {
+        let line = look.line();
+        let (x, y) = (x + 1, axis - line.up + 1);
+        let (width, height) = (look.step() - 2, line.height() - 2);
+        self.canvas.rect(x, y, width, 1);
+        self.canvas.rect(x, y + height - 1, width, 1);
+        self.canvas.rect(x, y, 1, height);
+        self.canvas.rect(x + width - 1, y, 1, height);
+    }
+
     #[inline(never)]
     fn fraction(&mut self, num: &[u8], den: &[u8]) {
-        let (n, d) = (self.measure(num), self.measure(den));
+        let (n, d) = (self.measure_part(num), self.measure_part(den));
         let width = n.width.max(d.width) + 4;
         let (x, axis, depth) = (self.end(), self.axis, self.depth - 1);
         let center = |size: Size| x + (width - size.width) / 2;
-        sum(num, self.look, depth, center(n), axis - 1 - n.down, self.canvas);
-        sum(den, self.look, depth, center(d), axis + 2 + d.up, self.canvas);
+        for (part, size, axis) in [(num, n, axis - 1 - n.down), (den, d, axis + 2 + d.up)] {
+            if self.look.edit && part.is_empty() {
+                self.empty(center(size), axis, self.look);
+            }
+            sum(part, self.look, depth, center(size), axis, self.canvas);
+        }
         // En dernier : le fond des caractères déborde sur la barre.
         self.canvas.rect(x + 1, axis, width - 2, 1);
         self.last = Size { width, up: 1 + n.height(), down: 2 + d.height() };
@@ -325,15 +425,19 @@ impl Row<'_> {
         let mut at = 0;
         while at < text.len() {
             let c = text[at];
+            self.caret(&text[at..]);
             match c {
                 b' ' => at += 1,
                 b'^' => {
                     let end = exponent_end(text, at + 1);
-                    self.exponent(strip(&text[at + 1..end]));
+                    let exponent = &text[at + 1..end];
+                    self.exponent(if self.look.edit { exponent } else { strip(exponent) });
                     at = end;
                 }
                 b'*' => {
-                    if !pretty::hides_product(text, at) {
+                    if self.look.edit {
+                        self.word("×");
+                    } else if !pretty::hides_product(text, at) {
                         self.word("·");
                     }
                     at += 1;
@@ -349,7 +453,11 @@ impl Row<'_> {
                     let number = &text[at..];
                     let len = number.iter().take_while(|c| matches!(c, b'0'..=b'9' | b'.'));
                     let len = len.count();
-                    self.word(core::str::from_utf8(&number[..len]).unwrap_or("?"));
+                    // Le curseur peut se placer entre deux chiffres.
+                    for digits in number[..len].chunks(if self.look.edit { 1 } else { len }) {
+                        self.caret(digits);
+                        self.word(core::str::from_utf8(digits).unwrap_or("?"));
+                    }
                     at += len;
                 }
                 _ => {
@@ -365,7 +473,7 @@ impl Row<'_> {
                     // Une fonction : son argument commence à la parenthèse.
                     at = end - 1;
                     let name = symbol.unwrap_or("").trim_end_matches('(');
-                    if name != "√" {
+                    if name != "√" || self.look.edit {
                         self.word(name);
                         continue;
                     }
@@ -376,13 +484,30 @@ impl Row<'_> {
                 }
             }
         }
+        self.caret(&text[text.len()..]);
     }
 
     fn exponent(&mut self, text: &[u8]) {
         let y = self.axis - self.last.up - 6;
-        for piece in pretty::raised(text) {
+        let edit = self.look.edit;
+        for piece in pretty::raised(text, self.look.style()) {
+            if edit {
+                let caret = Caret { x: self.end(), top: y, height: 14 };
+                self.canvas.caret(text[piece.at..].as_ptr(), caret);
+            }
             self.canvas.text(piece.text, self.end(), y, false);
             self.size.width += piece.width(false);
+            self.size.include(self.last.up + 4, 0);
+        }
+        // Après une parenthèse fermante, la suite n'est plus en exposant.
+        if edit && !text.ends_with(b")") {
+            let caret = Caret { x: self.end(), top: y, height: 14 };
+            self.canvas.caret(text[text.len()..].as_ptr(), caret);
+        }
+        if edit && text.is_empty() {
+            let look = Look { large: false, ..self.look };
+            self.empty(self.end(), y + look.axis(), look);
+            self.size.width += SMALL;
             self.size.include(self.last.up + 4, 0);
         }
     }
@@ -484,15 +609,12 @@ mod tests {
         }
     }
 
-    const SMALL_LOOK: Look = Look { large: false, flat: false };
+    const SMALL_LOOK: Look = Look::new(false, false);
 
     #[test]
     fn intervalles() {
         let text = "]-oo,1/2[U[sqrt(2),+oo[U{x<=3}";
-        assert_eq!(
-            show(text, Look { large: false, flat: true }),
-            "]-∞ ; 1/2[ U [√2 ; +∞[ U {x ≤ 3}"
-        );
+        assert_eq!(show(text, Look::new(false, true)), "]-∞ ; 1/2[ U [√2 ; +∞[ U {x ≤ 3}");
         // On va à la ligne entre deux intervalles, jamais dedans.
         let mut breaks = Vec::new();
         while breaks.last() != Some(&text.len()) {
@@ -539,7 +661,7 @@ mod tests {
         ] {
             assert_eq!(show(text, SMALL_LOOK), expected, "{text}");
         }
-        assert_eq!(show("(x+1)/2*x", Look { large: false, flat: true }), "(x+1)/2·x");
+        assert_eq!(show("(x+1)/2*x", Look::new(false, true)), "(x+1)/2·x");
     }
 
     #[test]
@@ -559,6 +681,69 @@ mod tests {
         }
     }
 
+    const TYPING: Look = Look { large: true, flat: false, edit: true };
+
+    #[test]
+    fn saisie() {
+        for (text, expected) in [
+            // Les parenthèses tapées restent, même inutiles.
+            ("(x+1)/(x-1)", "(x+1)/(x-1)"),
+            ("1/2x+1", "1/+1/2x"),
+            ("2*x^(1/2)", "(1/2)/2×x"),
+            ("sqrt(x)*1.5", "√(x)×1.5"),
+            ("0,1/2", "1/0,/2"),
+            ("1/", "1"),
+            ("/2", "2"),
+            ("x^", "x"),
+        ] {
+            assert_eq!(show(text, TYPING), expected, "{text}");
+        }
+    }
+
+    #[test]
+    fn curseur() {
+        let at = |text: &str, cursor| locate(text.as_bytes(), TYPING, cursor);
+        // Le curseur avance avec chaque caractère, et change de hauteur dans une fraction.
+        assert_eq!((at("12x", 0).x, at("12x", 1).x, at("12x", 3).x), (0, 10, 30));
+        let middle = at("12x", 0).top;
+        assert!(at("1/2", 1).top < middle && at("1/2", 2).top > middle);
+        assert_eq!(at("1/2", 0).x, at("1/2", 2).x);
+        // La suite d'un dénominateur ou d'un exposant y reste ; `*` et `+` en sortent.
+        assert!(at("1/2", 3).top > middle && at("1/2+x", 3).top > middle);
+        assert_eq!(at("1/2+x", 4).top, middle);
+        assert_eq!(at("1/2*x", 4).top, middle);
+        assert!(at("x^", 2).top < middle && at("x^2", 3).top < middle);
+        assert_eq!((at("x^2", 1).top, at("x^(2)", 5).top), (middle, middle));
+        assert!(at("1/", 2).top > middle);
+        // Un symbole compte pour une touche.
+        assert_eq!(at("sin(x)", 4).x, 40);
+        assert_eq!(at("", 0), Caret { x: 0, top: middle, height: 18 });
+    }
+
+    /// Le curseur ne sort jamais de la formule.
+    #[test]
+    fn curseur_partout() {
+        for text in
+            ["((1/2)^x+sqrt(x/(x+1)))/(1/x)", "1/2/3/4/5/6/7/8/9/10", "x^2^(1/2)*3,", "()/^"]
+        {
+            for flat in [false, true] {
+                let look = Look { flat, ..TYPING };
+                let size = measure(text.as_bytes(), look);
+                let mut at = 0;
+                loop {
+                    let caret = locate(text.as_bytes(), look, at);
+                    assert!((0..=size.width).contains(&caret.x), "{text} {at}");
+                    assert!(caret.top >= -size.up - 3, "{text} {at}");
+                    assert!(caret.top + caret.height <= size.down + 3, "{text} {at}");
+                    if at == text.len() {
+                        break;
+                    }
+                    at = pretty::next(text.as_bytes(), at);
+                }
+            }
+        }
+    }
+
     /// Les textes ne se recouvrent pas, et rien ne sort de la taille annoncée.
     #[test]
     fn taille() {
@@ -572,7 +757,7 @@ mod tests {
             "|1/x|^2,3",
         ] {
             for large in [false, true] {
-                let look = Look { large, flat: false };
+                let look = Look::new(large, false);
                 let size = measure(text.as_bytes(), look);
                 let mut page = Page::default();
                 assert_eq!(draw(text.as_bytes(), look, 0, 0, &mut page), size);
@@ -614,7 +799,8 @@ mod tests {
             }
             text.extend_from_slice(b"sqrt(");
             measure(&text, SMALL_LOOK);
-            measure(&text, Look { large: true, flat: true });
+            measure(&text, Look::new(true, true));
+            locate(&text, TYPING, 9);
             let mut at = 0;
             while at < text.len() {
                 let next = next_break(&text, at);

@@ -163,16 +163,16 @@ pub fn math_at(expr: &[u8], look: Look, x: i32, axis: i32, fg: Color, bg: Color)
 
 /// Expression mise en forme, sur une ligne ; renvoie l'abscisse de la fin.
 pub fn math(expr: &[u8], x: i32, y: i32, large: bool, fg: Color, bg: Color) -> i32 {
-    let look = Look { large, flat: true };
+    let look = Look::new(large, true);
     math_at(expr, look, x, y + look.axis(), fg, bg)
 }
 
 /// Présentations d'une formule, de la plus lisible à la plus compacte.
 const LOOKS: [Look; 4] = [
-    Look { large: true, flat: false },
-    Look { large: false, flat: false },
-    Look { large: true, flat: true },
-    Look { large: false, flat: true },
+    Look::new(true, false),
+    Look::new(false, false),
+    Look::new(true, true),
+    Look::new(false, true),
 ];
 
 /// `label` puis l'expression, au milieu de la hauteur de `top` à `bottom`, aussi grand
@@ -297,47 +297,69 @@ fn wrap(
 
 const FIELD: i32 = 36;
 
-/// Champ de saisie. Une expression trop longue défile avec le curseur, dont l'abscisse
-/// est renvoyée.
+/// Dessine ce qui tient entre deux abscisses, comme par une fenêtre.
+struct Window {
+    ink: Ink,
+    left: i32,
+    right: i32,
+}
+
+impl Canvas for Window {
+    fn text(&mut self, s: &str, x: i32, y: i32, large: bool) {
+        let step = if large { LARGE } else { SMALL };
+        let mut x = x;
+        for (i, c) in s.char_indices() {
+            if x >= self.left && x + step <= self.right {
+                self.ink.text(&s[i..i + c.len_utf8()], x, y, large);
+            }
+            x += step;
+        }
+    }
+
+    fn rect(&mut self, x: i32, y: i32, width: i32, height: i32) {
+        let (left, right) = (x.max(self.left), (x + width).min(self.right));
+        self.ink.rect(left, y, right - left, height);
+    }
+}
+
+/// Champ de saisie, écrit comme sur papier au fil de la frappe. Une expression trop longue
+/// défile avec le curseur, dont l'abscisse est renvoyée.
 pub fn field<const N: usize>(input: &Input<N>, y: i32, focused: bool) -> i32 {
     const LEFT: i32 = 16;
     const RIGHT: i32 = WIDTH - 16;
+    /// Hauteur sans le cadre, et place habituelle de l'axe : il ne bouge pas quand on
+    /// ajoute un exposant ou une fraction.
+    const INSIDE: i32 = FIELD - 2;
+    const AXIS: i32 = 17;
     let expr = input.as_bytes();
 
-    let mut all = pieces(expr, Style::Edit);
-    let (mut end, mut cursor, mut raised) = (0, None, false);
-    for p in all.by_ref() {
-        if cursor.is_none() && p.at >= input.cursor() {
-            (cursor, raised) = (Some(end), p.raised);
-        }
-        end += p.width(true);
-    }
-    let cursor = cursor.unwrap_or_else(|| {
-        raised = all.is_raised();
-        end
-    });
-    let shift = (cursor - (RIGHT - LEFT)).max(0);
+    // La plus grande écriture qui tient, sinon la plus petite, qui défile.
+    let tall = |look: Look| layout::measure(expr, look).height() > INSIDE;
+    let wide = |look: Look| layout::measure(expr, look).width > RIGHT - LEFT;
+    let looks = LOOKS.map(|look| Look { edit: true, ..look });
+    let smallest = if tall(looks[1]) { looks[3] } else { looks[1] };
+    let look = looks.into_iter().find(|&l| !tall(l) && !wide(l)).unwrap_or(smallest);
+    let size = layout::measure(expr, look);
+    let caret = layout::locate(expr, look, input.cursor());
+    let shift = (caret.x - (RIGHT - LEFT)).max(0);
 
     rect(8, y, WIDTH - 16, FIELD, BACKGROUND);
-    // Une fois saisie, la formule est écrite comme sur papier.
+    // Une fois saisie, la formule perd les parenthèses inutiles.
     let done = !focused && fit("", expr, LEFT, (y + 1, RIGHT, y + FIELD - 1), BACKGROUND);
+    let steady = size.up <= AXIS && size.down <= INSIDE - AXIS;
+    let axis = y + 1 + if steady { AXIS } else { (INSIDE - size.height()) / 2 + size.up };
+    if !done {
+        let ink = Ink { fg: TEXT, bg: BACKGROUND };
+        let mut window = Window { ink, left: LEFT, right: RIGHT };
+        layout::draw(expr, look, LEFT - shift, axis, &mut window);
+    }
     // Après la formule, dont le fond peut déborder.
     frame(8, y, WIDTH - 16, FIELD, if focused { ACCENT } else { LINE });
-    let at = LEFT + cursor - shift;
-    if done {
-        return at;
-    }
-    let mut x = LEFT - shift;
-    for p in pieces(expr, Style::Edit) {
-        let width = p.width(true);
-        if x >= LEFT && x + width <= RIGHT {
-            piece(&p, x, y + 10, true, TEXT, BACKGROUND);
-        }
-        x += width;
-    }
+    let at = LEFT + caret.x - shift;
     if focused {
-        let (top, height) = if raised { (y + 6, 14) } else { (y + 9, 19) };
-        rect(at, top, 2, height, ACCENT);
+        let (top, bottom) = (axis + caret.top, axis + caret.top + caret.height);
+        let (top, bottom) = (top.max(y + 2), bottom.min(y + FIELD - 2));
+        rect(at, top, 2, bottom - top, ACCENT);
     }
     at
 }

@@ -90,6 +90,17 @@ const [page_pc, dossier] = process.argv.slice(2);
   await touches("Enter", "ArrowDown", "Enter");
   await ecran("racines-complexes");
 
+  // Fractions et puissances pendant la frappe, avec une case vide puis le curseur au milieu.
+  await relancer();
+  await page.keyboard.type("x^(1/2)+(x+1)/");
+  await ecran("fraction-vide");
+  await page.keyboard.type("(2x-1)");
+  await touches(...Array(9).fill("ArrowLeft"));
+  await ecran("fraction-curseur");
+  await relancer();
+  await page.keyboard.type("1/(1+1/(x+1))");
+  await ecran("fraction-double");
+
   // Une primitive confiée à l'IA, à la souris. Home relance l'application.
   const [HOME, X, TAN, FERMANTE, EXE] = [6, 14, 26, 34, 52];
   await clic(HOME);

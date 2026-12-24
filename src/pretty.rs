@@ -89,8 +89,8 @@ pub fn pieces(text: &[u8], style: Style) -> Pieces<'_> {
 }
 
 /// Morceaux d'un texte déjà en exposant.
-pub fn raised(text: &[u8]) -> Pieces<'_> {
-    Pieces { text, at: 0, style: Style::Read, exponent: Exponent::Group(1, false) }
+pub fn raised(text: &[u8], style: Style) -> Pieces<'_> {
+    Pieces { text, at: 0, style, exponent: Exponent::Group(1, false) }
 }
 
 /// Peut-on lire `3x` pour `3*x` ? Pas dans `1/3*x`, qui changerait de sens.
@@ -193,7 +193,7 @@ pub fn length(text: &str) -> i32 {
 
 /// Largeur d'une expression écrite sur une ligne.
 pub fn width(text: &[u8], large: bool) -> i32 {
-    layout::measure(text, Look { large, flat: true }).width
+    layout::measure(text, Look::new(large, true)).width
 }
 
 #[cfg(test)]
