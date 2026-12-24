@@ -11,6 +11,8 @@ import hashlib
 import multiprocessing
 import struct
 import sys
+import unicodedata
+import zlib
 
 from unicorn import (
     UC_ARCH_ARM,
@@ -39,6 +41,7 @@ RAM_SIZE = STACK_SIZE = 0x40000
 # Fonction du système appelée par un pointeur, et retour de l'application.
 DRAW_STRING, END = SYSTEM + 0x100, SYSTEM + 0x200
 UNUSED = b"\xa5"
+WIDTH, HEIGHT = 320, 240
 PUSH_RECT, VBLANK, SCAN, SLEEP = 0x14, 0x15, 0x22, 0x31
 
 # `!` est EXE, `=` Retour, `p` la puissance, `P` pi, `V` Var ; `e l s c t r` écrivent
@@ -61,6 +64,9 @@ SESSIONS = [
     # Tableaux et courbes.
     "xp2-5x+6!vv!>>!>!V0,5!====",
     "xp3-3x+1!vv>!>>!<!====",
+    "xp3-3x+1!vv!!>>>>><<<<<=====",
+    "1/(xp2-1)!vv>!!>>>><<<<=====",
+    "sx)!vv!V0,9P!>>!<<<>>>>>>=====",
     "tx)+1/(x-1)!vv>!>>!<!====",
     "xp9-xp7+3xp5-x+1!vv>!>>!=====",
 ]
@@ -72,7 +78,9 @@ SPEEDS = ["x!>!====", "sx)+x!vv>!!====="]
 class Calculator:
     def __init__(self, data, keys):
         self.keys = list(keys)
-        self.scans, self.screen, self.log = 0, [], hashlib.sha256()
+        self.scans, self.texts, self.log = 0, [], hashlib.sha256()
+        # Deux octets par pixel ; `pixels` compte ceux qui ont été écrits.
+        self.screen, self.pixels = bytearray(2 * WIDTH * HEIGHT), 0
         self.uc = uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
         uc.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_M7)
         uc.mem_map(FLASH, 0x800000)
@@ -122,9 +130,11 @@ class Calculator:
             total += count * passes
         return total
 
-    def record(self, line):
-        self.screen.append(line)
-        self.log.update(line.encode() + b"\n")
+    def fill(self, x, y, width, height, color):
+        self.pixels += width * height
+        for row in range(y, min(y + height, HEIGHT)):
+            at = 2 * (WIDTH * row + x)
+            self.screen[at : at + 2 * width] = struct.pack("<H", color & 0xFFFF) * width
 
     def draw_string(self, uc, *_):
         address, point, large, front, sp = map(
@@ -133,23 +143,32 @@ class Calculator:
         )
         text = bytes(uc.mem_read(address, 140)).split(b"\0")[0].decode()
         back = int.from_bytes(uc.mem_read(sp, 2), "little")
-        self.record(f"T{text}\t{point:08x} {large & 1} {front & 0xFFFF:04x} {back:04x}")
+        self.texts.append(text)
+        # Sans la police : chaque caractère est un rectangle d'une couleur à lui.
+        x, y, (width, height) = point & 0xFFFF, point >> 16, (10, 18) if large & 1 else (7, 14)
+        for char in text:
+            if not unicodedata.combining(char):
+                look = f"{char} {front & 0xFFFF} {back}".encode()
+                self.fill(x, y, width, height, zlib.crc32(look))
+                x += width
 
     def system_call(self, uc, number, _):
         call = uc.mem_read(uc.reg_read(UC_ARM_REG_PC) - 2, 1)[0]
         if call == PUSH_RECT:
             a, b, color = map(uc.reg_read, (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2))
-            self.record(f"R{a:08x} {b:08x} {color & 0xFFFF:04x}")
+            self.fill(a & 0xFFFF, a >> 16, b & 0xFFFF, b >> 16, color)
         elif call == SCAN:
             self.scan()
         elif call not in (VBLANK, SLEEP):
             raise RuntimeError(f"Exception {number}, appel {call:#x}, à {uc.reg_read(UC_ARM_REG_PC):#x}")
 
     def scan(self):
-        if "--ecrans" in sys.argv and self.screen:
-            texts = [line[1:].split("\t")[0] for line in self.screen if line[0] == "T"]
-            print(" ".join(t for t in texts if t), flush=True)
-        self.screen = []
+        if "--ecrans" in sys.argv and self.texts:
+            print(" ".join(t for t in self.texts if t), flush=True)
+        self.texts = []
+        # Seul compte ce qu'on voit, pas la façon de le dessiner.
+        if self.scans % 2 == 0:
+            self.log.update(self.screen)
         # Une touche, puis aucune, pour que chaque appui compte.
         self.scans += 1
         pressed = 0
@@ -167,14 +186,15 @@ def play(keys):
     if "--vitesse" in sys.argv:
         calculator.count_instructions()
         calculator.run()
-        return calculator.instructions()
+        return calculator.instructions(), calculator.pixels
     return calculator.run(), calculator.log.hexdigest()
 
 
 if __name__ == "__main__":
     if "--vitesse" in sys.argv:
         for keys in SPEEDS:
-            print(f"{play(keys) / 1e6:.0f} millions d'instructions : {keys}")
+            instructions, pixels = play(keys)
+            print(f"{instructions / 1e6:.1f} M instructions, {pixels / 1e6:.2f} M pixels : {keys}")
         sys.exit()
     with multiprocessing.Pool() as pool:
         results = pool.map(play, SESSIONS, chunksize=1)
