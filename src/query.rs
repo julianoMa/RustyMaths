@@ -1,5 +1,5 @@
 //! Pose une question au modèle : mise en forme du prompt, génération, décodage.
-use crate::model::{Model, State, MAX_NEW};
+use crate::model::{Failure, Model, State, MAX_NEW};
 use crate::text::Text;
 use crate::tokenizer::{self, SOS};
 
@@ -43,9 +43,12 @@ pub fn space_operators(expr: &[u8]) -> Text<64> {
     out
 }
 
-/// Écrit la réponse du modèle dans `out`. Un `point` vide est ignoré.
+/// Écrit la réponse du modèle dans `out`. Un `point` vide est ignoré. Faux si `stop` a
+/// demandé d'arrêter.
 // À part, pour que ses tampons ne restent pas sur la pile pendant la vérification.
 #[inline(never)]
+#[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn ask<const N: usize>(
     model: &Model,
     state: &mut State,
@@ -53,7 +56,8 @@ pub fn ask<const N: usize>(
     expr: &[u8],
     point: &[u8],
     out: &mut Text<N>,
-) {
+    stop: fn() -> bool,
+) -> bool {
     let mut prompt = Text::<256>::new();
     prompt.push(task.tag());
     prompt.push(expr);
@@ -70,12 +74,14 @@ pub fn ask<const N: usize>(
 
     out.clear();
     let mut answer = [0; MAX_NEW];
-    match model.generate(state, &tokens[..n], &mut answer) {
-        Some(len) => tokenizer::decode(&answer[..len], out),
-        None => {
+    match model.generate(state, &tokens[..n], &mut answer, stop) {
+        Ok(len) => tokenizer::decode(&answer[..len], out),
+        Err(Failure::TooLong) => {
             out.push(b"Trop long pour ma memoire");
         }
+        Err(Failure::Stopped) => return false,
     }
+    true
 }
 
 #[cfg(test)]

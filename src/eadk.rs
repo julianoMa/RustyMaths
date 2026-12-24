@@ -115,6 +115,11 @@ impl Keys {
     }
 }
 
+/// Retour est-elle enfoncée ? Regardé pendant les calculs, pour les arrêter.
+pub fn wants_stop() -> bool {
+    Keys::scan().contains(Key::Back)
+}
+
 pub fn fill_rect(x: u16, y: u16, width: u16, height: u16, color: Color) {
     // SAFETY: structures passées par valeur, au format attendu par eadk.h.
     unsafe { eadk_display_push_rect_uniform(Rect { x, y, width, height }, color) }

@@ -47,9 +47,10 @@ WIDTH, HEIGHT = 320, 240
 SLOT_B, SYSTEM_RAM, SCRIPTS, SCRIPTS_SIZE = 0x90420000, 0x24000000, 0x24010000, 43008
 PUSH_RECT, VBLANK, SCAN, SLEEP = 0x14, 0x15, 0x22, 0x31
 
-# `!` est EXE, `o` OK, `T` la boîte à outils, `H` shift, `=` Retour, `p` la puissance, `P` pi, `V` Var ; `e l s c t r` écrivent
-# exp( ln( sin( cos( tan( sqrt(.
-KEYS = dict(zip("i<^v>oTH=!xVelpsctPr", [21, 0, 1, 2, 3, 4, 16, 12, 5, 52, 14, 15, 18, 19, 23, 24, 25, 26, 27, 28]))
+# `!` est EXE, `o` OK, `T` la boîte à outils, `H` shift, `=` Retour, `#` Retour pendant un
+# calcul, `p` la puissance, `P` pi, `V` Var ; `e l s c t r` écrivent exp( ln( sin( cos( tan(
+# sqrt(.
+KEYS = dict(zip("i<^v>oTH=#!xVelpsctPr", [21, 0, 1, 2, 3, 4, 16, 12, 5, 5, 52, 14, 15, 18, 19, 23, 24, 25, 26, 27, 28]))
 KEYS |= dict(zip("789()456*/123+-0.,", [30, 31, 32, 33, 34, 36, 37, 38, 39, 40, 42, 43, 44, 45, 46, 48, 49, 22]))
 
 # Chaque calcul part d'une application neuve et la quitte avec Retour.
@@ -105,6 +106,10 @@ SESSIONS = [
     "xp2-5x+6!901=2=6=81!=4====",
     # Aide des touches, par-dessus l'accueil, un tableau et une courbe.
     "HTT=xp2-5x+6!5HvH=!HoH!>=====",
+    # Calculs arrêtés : par l'IA, sans elle, un tableau et une inéquation, puis recommencés.
+    "xtx)!2#2====",
+    "tx)-1!3#3====",
+    "tx)+1/(x-1)!6#5#7!#!====",
     # Fractions modifiées au milieu, et une expression qui défile.
     "1/(1/(1/x+1)+2)<<<<<<<<<<<x>>>>>>!!====",
     "x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x<<<<<<<<<<!!====",
@@ -123,6 +128,8 @@ class Calculator:
     def __init__(self, data, keys, scripts=None):
         self.keys, self.all_texts = list(keys), []
         self.scans, self.texts, self.log = 0, [], hashlib.sha256()
+        # Entre deux attentes, l'application regarde le clavier pendant un calcul.
+        self.waited = True
         # Deux octets par pixel ; `pixels` compte ceux qui ont été écrits.
         self.screen, self.pixels = bytearray(2 * WIDTH * HEIGHT), 0
         self.uc = uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
@@ -210,10 +217,19 @@ class Calculator:
             self.fill(a & 0xFFFF, a >> 16, b & 0xFFFF, b >> 16, color)
         elif call == SCAN:
             self.scan()
-        elif call not in (VBLANK, SLEEP):
+        elif call == SLEEP:
+            self.waited = True
+        elif call != VBLANK:
             raise RuntimeError(f"Exception {number}, appel {call:#x}, à {uc.reg_read(UC_ARM_REG_PC):#x}")
 
     def scan(self):
+        if not self.waited:
+            stop = self.keys[:1] == ["#"]
+            if stop:
+                self.keys.pop(0)
+            self.press(stop << KEYS["#"])
+            return
+        self.waited = False
         if "--ecrans" in sys.argv and self.texts:
             print(" ".join(t for t in self.texts if t), flush=True)
         self.texts = []
@@ -226,7 +242,13 @@ class Calculator:
         if self.scans % 2 == 0:
             if not self.keys:
                 raise RuntimeError("L'application ne s'est pas fermée avec Retour.")
-            pressed = 1 << KEYS[self.keys.pop(0)]
+            key = self.keys.pop(0)
+            if key == "#":
+                raise RuntimeError("Le calcul a fini avant d'être arrêté.")
+            pressed = 1 << KEYS[key]
+        self.press(pressed)
+
+    def press(self, pressed):
         self.uc.reg_write(UC_ARM_REG_R0, pressed & 0xFFFFFFFF)
         self.uc.reg_write(UC_ARM_REG_R1, pressed >> 32)
 

@@ -41,7 +41,8 @@ Branchez la calculatrice en USB, puis :
 `rustymaths-pc.html` est l'application elle-même, dans une page web : ouvrez le fichier
 dans un navigateur, puis tapez au clavier ou cliquez sur les touches. Il se télécharge en bas de la page de
 l'exécution, comme `rustymaths.nwa`. La vitesse et la mémoire ne sont pas celles de la
-calculatrice. Pour le refaire :
+calculatrice, et `Retour` n'y arrête pas un calcul, qui dure bien moins d'une seconde. Pour
+la refaire :
 
     rustup target add wasm32-unknown-unknown
     cargo build --release --target wasm32-unknown-unknown

@@ -15,6 +15,8 @@ const MAX_DEPTH: usize = 16;
 const MAX_FACTORS: usize = 12;
 /// Degré maximal reconnu comme polynôme.
 pub const MAX_DEGREE: usize = 12;
+/// Nombre d'opérations entre deux appels de `stop` : environ un centième de seconde.
+const STOP_PERIOD: usize = 1000;
 
 pub type Id = u16;
 
@@ -122,6 +124,10 @@ pub struct Exprs {
     order: [Id; MAX_NODES],
     order_len: usize,
     order_root: Option<Id>,
+    /// Demande d'arrêt, réponse reçue, et opérations faites depuis le dernier appel.
+    stop: fn() -> bool,
+    stopped: bool,
+    work: usize,
     /// Image de chaque nœud pendant une dérivation ou une simplification.
     images: [Id; MAX_NODES],
 }
@@ -202,6 +208,9 @@ impl Exprs {
             addr_of_mut!((*p).full).write(false);
             addr_of_mut!((*p).order_len).write(0);
             addr_of_mut!((*p).order_root).write(None);
+            addr_of_mut!((*p).stop).write(|| false);
+            addr_of_mut!((*p).stopped).write(false);
+            addr_of_mut!((*p).work).write(0);
             &mut *p
         }
     }
@@ -297,7 +306,22 @@ impl Exprs {
 
     // --- Évaluation ---
 
+    /// Pendant les prochains calculs, `stop` est appelée souvent. Dès qu'elle est vraie,
+    /// plus aucune valeur n'est connue : la recherche en cours finit alors aussitôt, et son
+    /// résultat est à jeter.
+    pub fn stop_when(&mut self, stop: fn() -> bool) {
+        self.stop = stop;
+    }
+
+    /// `stop` a-t-elle arrêté le calcul ?
+    pub fn is_stopped(&self) -> bool {
+        self.stopped
+    }
+
     pub fn eval(&mut self, root: Id, x: Num) -> Num {
+        if self.stopped {
+            return Num::UNKNOWN;
+        }
         if self.order_root != Some(root) {
             let set = self.reachable(root);
             self.order_len = 0;
@@ -306,6 +330,11 @@ impl Exprs {
                 self.order_len += 1;
             }
             self.order_root = Some(root);
+        }
+        self.work += self.order_len;
+        if self.work >= STOP_PERIOD {
+            self.work = 0;
+            self.stopped = (self.stop)();
         }
         for i in 0..self.order_len {
             let id = self.order[i] as usize;

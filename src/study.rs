@@ -271,6 +271,17 @@ impl Workspace {
         }
     }
 
+    /// Arrête les prochains calculs dès que `stop` est vraie. Leur résultat ne vaut alors
+    /// rien : voir `is_stopped`.
+    pub fn stop_when(&mut self, stop: fn() -> bool) -> &mut Self {
+        self.exprs.stop_when(stop);
+        self
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.exprs.is_stopped()
+    }
+
     pub fn table(&self) -> &Table {
         &self.table
     }
@@ -325,7 +336,7 @@ impl Workspace {
     }
 
     fn check_size(&self) -> Result<(), Error> {
-        if self.exprs.is_full() {
+        if self.exprs.is_full() || self.exprs.is_stopped() {
             Err(Error::TooLong)
         } else {
             Ok(())

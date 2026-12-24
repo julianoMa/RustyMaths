@@ -105,6 +105,9 @@ du second degré donnent aussi leurs solutions complexes quand le discriminant e
 **Reprendre une fonction.** Sur le champ `f(x)`, la flèche `↑` ouvre l'historique des sept
 dernières fonctions étudiées.
 
+**Arrêter un calcul.** Si `Calcul en cours...` dure trop longtemps, appuie sur `Retour` : tu
+reviens à ta question, sans rien perdre.
+
 **Retrouver une touche.** La touche `shift` affiche l'aide de toutes les touches, sur un seul
 écran. Appuie sur n'importe quelle touche pour revenir où tu étais.
 

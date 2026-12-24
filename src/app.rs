@@ -6,7 +6,7 @@ use rustymaths::memory::Memory;
 use rustymaths::model::Model;
 use rustymaths::query::{self, Task};
 use rustymaths::save;
-use rustymaths::study::{Error, Kind, Mark, Mistake, Relation, Verdict};
+use rustymaths::study::{Error, Kind, Mark, Mistake, Relation, Verdict, Workspace};
 use rustymaths::text::Text;
 
 use crate::curve_view::{self, View};
@@ -102,7 +102,7 @@ enum Screen {
 static HELP: [(&str, &str); 12] = [
     ("shift", "Ouvrir ou fermer cette aide"),
     ("Outils", "Passer au thème "),
-    ("Retour", "Revenir, effacer ou quitter"),
+    ("Retour", "Revenir, effacer, stopper, quitter"),
     ("Haut", "Accueil : historique"),
     ("1 à 8", "Accueil : ouvrir une question"),
     ("i", "Accueil : nombres complexes"),
@@ -135,6 +135,8 @@ pub struct App<'a> {
     held: u32,
     /// Touches enfoncées au tour précédent.
     previous: Keys,
+    /// Retour vient d'arrêter un calcul.
+    stopped: bool,
     tile: usize,
     /// Sur l'accueil : la grille est active, et non le champ f(x).
     choosing: bool,
@@ -159,6 +161,7 @@ impl<'a> App<'a> {
             shown: (0, View::EMPTY),
             held: 0,
             previous: Keys::default(),
+            stopped: false,
             tile: 0,
             choosing: false,
             expr: Input::default(),
@@ -221,7 +224,9 @@ impl<'a> App<'a> {
             self.handle(pressed);
             self.draw();
         }
-        self.previous = keys;
+        // Retour, encore enfoncée après avoir arrêté un calcul, ne doit pas agir deux fois.
+        let stopped = core::mem::take(&mut self.stopped);
+        self.previous = if stopped { Keys::scan() } else { keys };
         true
     }
 
@@ -489,12 +494,10 @@ impl<'a> App<'a> {
         }
     }
 
-    /// Ouvre le tableau sur sa première colonne remarquable.
+    /// Ouvre le tableau de l'inéquation.
     fn open_table(&mut self) {
         if let Some(work) = self.memory.workspace() {
-            let mut columns = work.table().columns().iter();
-            let first = columns.position(|c| c.mark != Mark::Plain).unwrap_or(0);
-            self.screen = Screen::Table(first);
+            self.screen = table_screen(work);
         }
     }
 
@@ -601,6 +604,7 @@ impl<'a> App<'a> {
     }
 
     fn compute(&mut self) {
+        let detail = matches!(self.screen, Screen::Detail);
         if let Some(screen) = self.find_mistake() {
             self.screen = screen;
             return;
@@ -610,47 +614,54 @@ impl<'a> App<'a> {
         self.screen = Screen::Computing;
         self.draw();
 
-        self.screen = match self.question() {
-            Question::Ask(task) => {
-                let screen = self.answer(task);
-                self.explain(task, &screen);
-                screen
-            }
-            Question::Study(kind) => {
-                let work = self.memory.new_workspace();
-                match work.study(kind, self.expr.as_bytes(), self.interval.as_bytes()) {
-                    Ok(()) => {
-                        self.open_table();
-                        return;
-                    }
-                    Err(error) => Screen::Error(error.message()),
-                }
-            }
-            Question::Tangent => {
-                let work = self.memory.new_workspace();
-                match work.tangent(self.expr.as_bytes(), self.point.as_bytes()) {
-                    Ok(()) => Screen::Report(0),
-                    Err(error) => Screen::Error(error.message()),
-                }
-            }
-            Question::Inequality => {
-                let work = self.memory.new_workspace();
-                let relation = Relation::ALL[self.relation];
-                match work.inequality(self.expr.as_bytes(), relation, self.right.as_bytes()) {
-                    Ok(()) => Screen::Report(0),
-                    Err(error) => Screen::Error(error.message()),
-                }
-            }
+        let result = self.result();
+        self.stopped = result.is_none();
+        self.screen = match result {
+            Some(screen) => screen,
+            // Là où le calcul a été demandé.
+            None if detail => Screen::Detail,
+            None => Screen::Home,
         };
     }
 
-    /// Prépare les étapes d'une réponse sûre, s'il y a une méthode à montrer.
-    fn explain(&mut self, task: Task, screen: &Screen) {
-        let work = self.memory.new_workspace();
-        let Screen::Answer(answer, Some(verdict)) = screen else { return };
+    /// L'écran qui répond à la question, ou `None` si Retour a arrêté le calcul.
+    fn result(&mut self) -> Option<Screen> {
+        let question = self.question();
+        if let Question::Ask(task) = question {
+            let screen = self.answer(task)?;
+            self.explain(task, &screen)?;
+            return Some(screen);
+        }
+        let expr = self.expr.as_bytes();
+        let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
+        let done = match question {
+            Question::Study(kind) => work.study(kind, expr, self.interval.as_bytes()),
+            Question::Inequality => {
+                work.inequality(expr, Relation::ALL[self.relation], self.right.as_bytes())
+            }
+            _ => work.tangent(expr, self.point.as_bytes()),
+        };
+        if work.is_stopped() {
+            return None;
+        }
+        // Les courbes se dessinent sans interruption.
+        work.stop_when(|| false);
+        Some(match (done, question) {
+            (Err(error), _) => Screen::Error(error.message()),
+            (Ok(()), Question::Study(_)) => table_screen(work),
+            _ => Screen::Report(0),
+        })
+    }
+
+    /// Prépare les étapes d'une réponse sûre, s'il y a une méthode à montrer. `None` si
+    /// Retour a arrêté le calcul.
+    fn explain(&mut self, task: Task, screen: &Screen) -> Option<()> {
+        let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
+        let Screen::Answer(answer, Some(verdict)) = screen else { return Some(()) };
         if matches!(verdict, Verdict::Exact | Verdict::Rounded | Verdict::Right) {
             work.explain(task, self.expr.as_bytes(), self.point.as_bytes(), answer.as_bytes());
         }
+        (!work.is_stopped()).then_some(())
     }
 
     fn has_steps(&mut self) -> bool {
@@ -659,30 +670,51 @@ impl<'a> App<'a> {
 
     /// Réponse calculée sans l'IA si possible. Sinon, réponse de l'IA suivie de sa
     /// vérification. L'IA et les calculs se partagent la même mémoire, l'un après
-    /// l'autre.
-    fn answer(&mut self, task: Task) -> Screen {
+    /// l'autre. `None` si Retour a arrêté le calcul.
+    fn answer(&mut self, task: Task) -> Option<Screen> {
         let mut answer = Text::new();
         let expr = self.expr.as_bytes();
         let point = if task == Task::Limit { self.point.as_bytes() } else { b"" };
-        let rounded = match self.memory.new_workspace().exact(task, expr, point, &mut answer) {
+        let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
+        let exact = work.exact(task, expr, point, &mut answer);
+        if work.is_stopped() {
+            return None;
+        }
+        let rounded = match exact {
             Ok(Verdict::Rounded) => Some(answer),
-            Ok(verdict) => return Screen::Answer(answer, Some(verdict)),
-            Err(error @ Error::Syntax) => return Screen::Error(error.message()),
+            Ok(verdict) => return Some(Screen::Answer(answer, Some(verdict))),
+            Err(error @ Error::Syntax) => return Some(Screen::Error(error.message())),
             // Trop compliqué pour le calcul.
             Err(_) => None,
         };
         // L'IA connaît peut-être une forme exacte.
         let spaced = query::space_operators(expr);
         let state = self.memory.state();
-        query::ask(&self.model, state, task, spaced.as_bytes(), point, &mut answer);
-        let verdict = (!answer.as_bytes().starts_with(b"Trop long"))
-            .then(|| self.memory.new_workspace().check(task, expr, point, answer.as_bytes()));
-        match rounded {
+        if !query::ask(
+            &self.model,
+            state,
+            task,
+            spaced.as_bytes(),
+            point,
+            &mut answer,
+            eadk::wants_stop,
+        ) {
+            return None;
+        }
+        let mut verdict = None;
+        if !answer.as_bytes().starts_with(b"Trop long") {
+            let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
+            verdict = Some(work.check(task, expr, point, answer.as_bytes()));
+            if work.is_stopped() {
+                return None;
+            }
+        }
+        Some(match rounded {
             Some(rounded) if verdict != Some(Verdict::Right) => {
                 Screen::Answer(rounded, Some(Verdict::Rounded))
             }
             _ => Screen::Answer(answer, verdict),
-        }
+        })
     }
 
     // --- Dessin ---
@@ -736,7 +768,7 @@ impl<'a> App<'a> {
             Screen::Computing => {
                 ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
                 small("Calcul en cours...", 97, 112, MUTED, BACKGROUND);
-                ui::help("", "", "");
+                ui::help("", "", "Retour : stopper");
             }
             Screen::Answer(answer, verdict) => {
                 ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
@@ -997,6 +1029,12 @@ impl<'a> App<'a> {
         let (left, middle) = if detail.is_empty() { (steps, "") } else { (detail, steps) };
         ui::help(left, middle, "Retour : fermer");
     }
+}
+
+/// Le tableau, sur sa première colonne remarquable.
+fn table_screen(work: &Workspace) -> Screen {
+    let mut columns = work.table().columns().iter();
+    Screen::Table(columns.position(|c| c.mark != Mark::Plain).unwrap_or(0))
 }
 
 /// Aide des touches, sur un seul écran.
