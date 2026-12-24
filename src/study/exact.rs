@@ -61,6 +61,13 @@ impl Workspace {
         }
     }
 
+    /// Est-il démontré que `expr` n'a pas de primitive écrite avec les fonctions usuelles ?
+    /// Faux dans le doute. La mémoire doit venir d'être initialisée.
+    #[inline(never)]
+    pub fn has_no_primitive(&mut self, expr: &[u8]) -> bool {
+        self.exprs.parse(expr).is_ok_and(|f| self.exprs.has_no_primitive(f))
+    }
+
     fn write_solutions<const N: usize>(&mut self, f: Id, out: &mut Text<N>) -> Result<bool, Error> {
         let mut zeros = self.find_zeros(f)?;
         let mut len = 0;

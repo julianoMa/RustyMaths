@@ -8,6 +8,7 @@ use core::ptr::addr_of_mut;
 use crate::num::Num;
 
 pub(crate) mod formula;
+mod impossible;
 mod integral;
 
 pub const MAX_NODES: usize = 700;

@@ -83,6 +83,7 @@ fichier et la place prise sur la calculatrice. Pour le refaire avec un `rustymat
 - `src/study/check.rs` : vérification des réponses de l'IA
 - `src/expr.rs` : lecture, dérivation et évaluation des expressions
 - `src/expr/integral.rs` : primitives des formes courantes
+- `src/expr/impossible.rs` : fonctions sans primitive usuelle, d'après des théorèmes
 - `src/expr/formula.rs` : écriture d'une dérivée ou d'une primitive
 - `src/num.rs`, `src/label.rs` : nombres avec marge d'erreur, écriture exacte
 - `src/memory.rs` : mémoire partagée entre le modèle et les tableaux

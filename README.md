@@ -173,6 +173,9 @@ eux quand la calculatrice est réinitialisée. S'il n'y a plus de place, rien n'
 
   Quand le calcul montre que la réponse de l'IA est fausse, l'application ne l'affiche pas :
   elle écrit seulement qu'elle n'a pas trouvé.
+- **Certaines primitives ne s'écrivent pas** avec les fonctions du lycée : c'est démontré pour
+  `x*tan(x)`, `exp(x^2)` ou `sin(x)/x`. L'application le dit pour les formes les plus connues,
+  sans demander à l'IA.
 
   Ces calculs s'appuient sur des valeurs approchées : c'est très fiable, mais ce n'est pas une
   démonstration.

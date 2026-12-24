@@ -85,8 +85,9 @@ enum Screen {
     Computing,
     /// Sans verdict quand l'IA n'a pas pu répondre.
     Answer(Text<168>, Option<Verdict>),
-    /// Aucune réponse : celle de l'IA est fausse.
-    NoAnswer,
+    /// Aucune réponse : celle de l'IA est fausse, ou, si c'est vrai, il est démontré que la
+    /// primitive ne s'écrit pas avec les fonctions usuelles.
+    NoAnswer(bool),
     /// Étapes de la réponse, à partir de la ligne donnée. Elles sont dans `memory`.
     Steps(usize, Text<168>, Option<Verdict>),
     /// Réponse et méthode sur le même écran, à partir de la ligne donnée.
@@ -324,7 +325,7 @@ impl<'a> App<'a> {
                     self.handle(pressed);
                 }
             }
-            Screen::Answer(..) | Screen::NoAnswer | Screen::Error(_) => {
+            Screen::Answer(..) | Screen::NoAnswer(_) | Screen::Error(_) => {
                 if enter || pressed.contains(Key::Back) {
                     self.screen = Screen::Home;
                 } else {
@@ -689,6 +690,17 @@ impl<'a> App<'a> {
             // Trop compliqué pour le calcul.
             Err(_) => None,
         };
+        if task == Task::Primitive {
+            // L'IA ne trouverait rien de juste.
+            let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
+            let impossible = work.has_no_primitive(expr);
+            if work.is_stopped() {
+                return None;
+            }
+            if impossible {
+                return Some(Screen::NoAnswer(true));
+            }
+        }
         // L'IA connaît peut-être une forme exacte.
         let spaced = query::space_operators(expr);
         let state = self.memory.state();
@@ -716,7 +728,7 @@ impl<'a> App<'a> {
                 Screen::Answer(rounded, Some(Verdict::Rounded))
             }
             // Une réponse fausse ne sert à rien.
-            _ if verdict == Some(Verdict::Wrong) => Screen::NoAnswer,
+            _ if verdict == Some(Verdict::Wrong) => Screen::NoAnswer(false),
             _ => Screen::Answer(answer, verdict),
         })
     }
@@ -782,9 +794,9 @@ impl<'a> App<'a> {
                 }
                 self.draw_result_help(has_steps);
             }
-            Screen::NoAnswer => {
+            &Screen::NoAnswer(impossible) => {
                 ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
-                self.draw_no_answer();
+                self.draw_no_answer(impossible);
                 self.draw_result_help(false);
             }
             &Screen::Steps(top, ..) => {
@@ -1026,8 +1038,20 @@ impl<'a> App<'a> {
         }
     }
 
-    fn draw_no_answer(&self) {
+    fn draw_no_answer(&self, impossible: bool) {
         let Question::Ask(task) = self.question() else { return };
+        if impossible {
+            let lines = [
+                "Elle existe, mais ne s'écrit pas avec",
+                "les fonctions usuelles : ln, exp, sin,",
+                "cos, racines, puissances...",
+            ];
+            rect(8, 56, ui::WIDTH - 16, 70, SELECTED);
+            for (i, line) in lines.into_iter().enumerate() {
+                small(line, 16, 66 + 18 * i as i32, TEXT, SELECTED);
+            }
+            return;
+        }
         let message = match task {
             Task::Derive => "Je n'ai pas trouvé la dérivée.",
             Task::Primitive => "Je n'ai pas trouvé de primitive.",
