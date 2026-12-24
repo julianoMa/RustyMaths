@@ -83,7 +83,7 @@ SESSIONS = [
     # Zoom, curseur libre, thème sombre et historique.
     "xp3-3x+1!vv>!!++>>o>>>^v--<<<======",
     "Ttx)!vv!!-o>>>>T-<<<======",
-    "xp2/(xp2+1)!!==((1/2)px+r(x/(x+1)))/(1/x)!!==^v!====",
+    "xp2/(xp2+1)!!===((1/2)px+r(x/(x+1)))/(1/x)!!===^v!==",
 ]
 
 # Une primitive par l'IA, une autre et une équation sans elle, un tableau et sa courbe,

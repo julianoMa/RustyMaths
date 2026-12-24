@@ -56,6 +56,8 @@ jobs:
       # Même édition de liens que lors de l'installation sur la calculatrice, puis
       # essai de l'application : elle doit répondre et se fermer.
       - name: Installer, essayer et mesurer
+        # bash s'arrête alors aussi quand l'essai échoue avant un « | tee ».
+        shell: bash
         run: |
           npx --yes -- nwlink@1.0.0 nwa-bin -ts 0x10000000 rustymaths.nwa app.bin
           npx --yes -- nwlink@1.0.0 nwa-elf rustymaths.nwa app.elf
