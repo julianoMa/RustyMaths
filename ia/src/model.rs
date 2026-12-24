@@ -10,7 +10,7 @@ const VOCAB_SIZE: usize = 85;
 pub const EOS: u8 = 2;
 pub const OUTPUT_END: u8 = 77;
 const DIM: usize = 256;
-const N_LAYERS: usize = 7;
+const N_LAYERS: usize = 4;
 const N_HEADS: usize = 8;
 const HEAD_DIM: usize = DIM / N_HEADS;
 const HALF_HEAD: usize = HEAD_DIM / 2;
@@ -215,7 +215,7 @@ struct KvLayer {
     v: [[KvEntry; N_HEADS]; KV_LEN],
 }
 
-/// Mémoire de travail (environ 150 Ko) : à placer en statique, pas sur la pile.
+/// Mémoire de travail (environ 89 Ko) : à placer en statique, pas sur la pile.
 pub struct State {
     kv: [KvLayer; N_LAYERS],
     /// Vecteur courant, puis sortie normalisée du dernier token.
@@ -262,25 +262,24 @@ pub struct Model<'a> {
 }
 
 impl<'a> Model<'a> {
-    /// Lit un fichier de poids "MLM4". Son en-tête annonce 8 couches alors qu'il
-    /// en contient 7 : comme dans l'original, seule la signature est vérifiée.
+    /// Lit un fichier de poids "MLM4". Son en-tête, gardé de l'original, annonce
+    /// un autre nombre de couches : seules la signature et la longueur comptent.
     pub fn load(weights: &'a [u8]) -> Result<Self, InvalidWeights> {
         let r = &mut Reader(weights);
         r.expect(b"MLM4")?;
         r.take(12)?;
-        Ok(Self {
+        let model = Self {
             embed: MatInt4::read(r, VOCAB_SIZE)?,
             layers: [
                 Layer::read(r)?,
                 Layer::read(r)?,
                 Layer::read(r)?,
                 Layer::read(r)?,
-                Layer::read(r)?,
-                Layer::read(r)?,
-                Layer::read(r)?,
             ],
             final_norm: RmsNorm::read(r)?,
-        })
+        };
+        // Des octets en trop trahissent un modèle qui a plus de couches.
+        r.0.is_empty().then_some(model).ok_or(InvalidWeights)
     }
 
     /// Génération gloutonne. Renvoie le nombre de tokens écrits dans `out`, ou

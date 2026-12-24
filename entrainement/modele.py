@@ -14,7 +14,7 @@ from torch import nn
 
 from vocabulaire import EOS, MAX_LEN, OUTPUT_END, PAD, VOCAB_SIZE
 
-DIM, N_LAYERS, N_HEADS, HIDDEN_DIM = 256, 7, 8, 512
+DIM, N_LAYERS, N_HEADS, HIDDEN_DIM = 256, 4, 8, 512
 HEAD_DIM = DIM // N_HEADS
 NORM_EPS = 1e-6
 # Octets du fichier de poids : une couche, puis tout le reste.

@@ -1,12 +1,11 @@
 """Réentraîne le modèle, à taille égale ou avec moins de couches.
 
     python entrainer.py --heures 6
-    python entrainer.py --heures 3 --couches 5
+    python entrainer.py --heures 3 --couches 3
 
 On peut arrêter avec Ctrl+C et relancer la même commande : l'entraînement reprend où il
-en était. Le résultat est dans resultats/weights.bin, ou resultats/5-couches/weights.bin
-pour un modèle à 5 couches ; celui de l'application n'est
-jamais modifié.
+en était. Le résultat est dans resultats/4-couches/weights.bin, ou un autre dossier selon
+le nombre de couches ; celui de l'application n'est jamais modifié.
 """
 import argparse
 import itertools
@@ -107,7 +106,7 @@ def batches(data, base, size, rng):
 
 def results_of(layers):
     """Un dossier par taille de modèle, pour ne pas mélanger les entraînements."""
-    return RESULTS if layers == N_LAYERS else RESULTS / f"{layers}-couches"
+    return RESULTS / f"{layers}-couches"
 
 
 @torch.no_grad()
@@ -254,7 +253,7 @@ def main():
     parser.add_argument("--heures", type=float, default=6, help="durée totale (6 par défaut)")
     parser.add_argument(
         "--couches", type=int, default=N_LAYERS, choices=range(1, N_LAYERS + 1), metavar="N",
-        help="couches du modèle, 7 au plus (7 par défaut) ; chacune pèse 0,28 Mo",
+        help="couches du modèle, 4 au plus (4 par défaut) ; chacune pèse 0,28 Mo",
     )  # fmt: skip
     parser.add_argument("--exemples", type=int, default=6_000_000, help="exercices à préparer")
     parser.add_argument("--lot", type=int, default=512, help="questions par étape ; à baisser si la mémoire manque")

@@ -83,8 +83,8 @@ fichier et la place prise sur la calculatrice. Pour le refaire avec un `rustymat
   signature.
 - Un token hors vocabulaire (`_`, impossible à saisir) est refusé au lieu de lire
   hors des poids.
-- Les poids : le modèle a été réentraîné, à taille égale. Il réussit 584 des 600
-  questions du grand test, contre 86 avec les poids d'origine. Voir
+- Les poids : le modèle a été réentraîné et réduit de 7 à 4 couches. Il réussit 585 des
+  600 questions du grand test, contre 86 avec les poids d'origine. Voir
   [entrainement](../entrainement/README.md).
 - Les réponses sont calculées sans le modèle quand c'est possible. Il ne sert que pour le
   reste, et ses réponses sont vérifiées.
