@@ -37,11 +37,6 @@ Tape une fonction, choisis une question, et RustyMaths te donne :
   téléphones ne peuvent pas installer d'application sur la calculatrice.
 - Un câble USB qui transmet les données, comme celui fourni avec la calculatrice.
 
-> [!WARNING]
-> **Sauvegarde tes scripts Python avant de commencer.** Une version précédente pouvait
-> réinitialiser la calculatrice quand on quittait l'application. Une correction a été
-> faite, mais elle n'est pas encore confirmée sur une vraie calculatrice.
-
 ### 1. Télécharger l'application
 
 Ouvre la [page des versions](https://github.com/julianoMa/RustyMaths/releases) et
