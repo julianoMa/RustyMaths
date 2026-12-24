@@ -287,12 +287,56 @@ impl Num {
         Self::normalized(y, e, err / y as f32 + EPS * y as f32)
     }
 
+    /// Trop petit pour que sin(x), arctan(x) ou arcsin(x) diffèrent de x. À
+    /// traiter à part : en f64, un tel nombre peut devenir nul.
+    fn is_tiny(self) -> bool {
+        self.is_known() && !self.maybe_zero() && self.e < -30
+    }
+
+    /// x, avec l'erreur d'un développement limité.
+    fn first_order(self) -> Self {
+        Self::normalized(self.m, self.e, self.err + EPS * abs(self.m) as f32)
+    }
+
     pub fn sin(self) -> Self {
+        if self.is_tiny() {
+            return self.first_order();
+        }
         self.periodic(libm::sin)
     }
 
     pub fn cos(self) -> Self {
         self.periodic(libm::cos)
+    }
+
+    pub fn atan(self) -> Self {
+        if self.is_tiny() {
+            return self.first_order();
+        }
+        if !self.is_known() {
+            return self;
+        }
+        let y = libm::atan(self.value());
+        Self::new(y, self.error().min(4.0) + 2.0 * EPS as f64 * abs(y))
+    }
+
+    pub fn asin(self) -> Self {
+        if self.is_tiny() {
+            return self.first_order();
+        }
+        if !self.is_known() {
+            return self;
+        }
+        let (x, err) = (self.value(), self.error());
+        if abs(x) > 1.0 + err {
+            return Self::UNDEFINED;
+        }
+        let x = x.clamp(-1.0, 1.0);
+        // La pente devient infinie au bord.
+        let gap = 1.0 - (abs(x) + err).min(1.0);
+        let slope = err / libm::sqrt(gap).max(libm::sqrt(err));
+        let y = libm::asin(x);
+        Self::new(y, 2.0 * if err > 0.0 { slope } else { 0.0 } + 2.0 * EPS as f64 * abs(y))
     }
 
     fn periodic(self, f: fn(f64) -> f64) -> Self {

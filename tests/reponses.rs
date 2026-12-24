@@ -1,4 +1,4 @@
-//! Réponses relevées sur l'application C d'origine, exécutée en émulateur ARM.
+//! Réponses du modèle PyTorch de `entrainement/`, que le moteur doit retrouver.
 use rustymaths::model::{Model, State};
 use rustymaths::query::{ask, space_operators, Task};
 use rustymaths::text::Text;
@@ -6,16 +6,18 @@ use rustymaths::text::Text;
 static WEIGHTS: &[u8] = include_bytes!("../assets/weights.bin");
 
 #[test]
-fn memes_reponses_que_l_original() {
+fn memes_reponses_que_l_entrainement() {
     let model = Model::load(WEIGHTS).unwrap();
     let mut state = Box::new(State::new());
     for (task, expr, point, expected) in [
-        (Task::Derive, "x^3+2*x", "", "3*x^2 +2"),
+        (Task::Derive, "x^3+2*x", "", "3*x^2+2"),
         (Task::Derive, "x*cos(x)", "", "cos(x)-x*sin(x)"),
-        (Task::Primitive, "x^2", "", "1/3*x^3   + C"),
-        (Task::Primitive, "3*x^4-2*x+1", "", "3/5*x^5   -x^2 +x + C"),
-        (Task::Solve, "x^2-5*x+6", "", "2, 3"),
-        (Task::Solve, "x^3-x", "", "(0-sqrt(8))/2, (0+sqrt(8))/2"), // faux, comme l'original
+        (Task::Derive, "exp(x^2)", "", "2*x*exp(x^2)"),
+        (Task::Primitive, "x^2", "", "x^3/3+C"),
+        (Task::Primitive, "3*x^4-2*x+1", "", "3*x^5/5-x^2+x+C"),
+        (Task::Solve, "x^2-5*x+6", "", "2,3"),
+        (Task::Solve, "x^3-x", "", "-1,0,1"),
+        (Task::Solve, "x^2+1", "", "aucune"),
         (Task::Limit, "sin(x)/x", "0", "1"),
         (Task::Limit, "1/x", "oo", "0"),
         (

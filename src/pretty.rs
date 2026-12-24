@@ -3,8 +3,16 @@
 //!
 //! Le texte n'est pas modifié : on le découpe en morceaux à dessiner.
 
+use crate::layout::{self, Look};
+
 /// Texte ASCII et symbole affiché.
-static SYMBOLS: [(&[u8], &str); 11] = [
+static SYMBOLS: [(&[u8], &str); 16] = [
+    // Dans les étapes de calcul seulement.
+    (b"int(", "∫("),
+    (b"delta", "Δ"),
+    (b"->", "→"),
+    (b"arctan(", "arctan("),
+    (b"arcsin(", "arcsin("),
     (b"sqrt(", "√("),
     (b"exp(", "exp("),
     (b"sin(", "sin("),
@@ -21,6 +29,11 @@ static SYMBOLS: [(&[u8], &str); 11] = [
 /// Longueur du symbole au début de `text`, d'au moins un caractère.
 fn token_len(text: &[u8]) -> usize {
     SYMBOLS.iter().find(|(name, _)| text.starts_with(name)).map_or(1, |(name, _)| name.len())
+}
+
+/// Symbole affiché pour le début de `text`.
+pub(crate) fn symbol(text: &[u8]) -> Option<&'static str> {
+    SYMBOLS.iter().find(|(name, _)| text.starts_with(name)).map(|&(_, symbol)| symbol)
 }
 
 /// Début du symbole qui suit la position `at`.
@@ -73,23 +86,28 @@ pub fn pieces(text: &[u8], style: Style) -> Pieces<'_> {
     Pieces { text, at: 0, style, exponent: Exponent::None }
 }
 
+/// Morceaux d'un texte déjà en exposant.
+pub fn raised(text: &[u8]) -> Pieces<'_> {
+    Pieces { text, at: 0, style: Style::Read, exponent: Exponent::Group(1, false) }
+}
+
+/// Peut-on lire `3x` pour `3*x` ? Pas dans `1/3*x`, qui changerait de sens.
+pub(crate) fn hides_product(text: &[u8], at: usize) -> bool {
+    let before = &text[..at];
+    let digits = before.iter().rev().take_while(|c| matches!(c, b'0'..=b'9' | b'.')).count();
+    let mut before = &before[..before.len() - digits];
+    if let [rest @ .., b'-'] = before {
+        before = rest;
+    }
+    digits > 0
+        && !matches!(before.last(), Some(b'/' | b'^'))
+        && text.get(at + 1).is_some_and(|c| c.is_ascii_alphabetic() || *c == b'(')
+}
+
 impl Pieces<'_> {
     /// Le prochain caractère tapé serait-il en exposant ?
     pub fn is_raised(&self) -> bool {
         self.exponent != Exponent::None
-    }
-
-    /// Peut-on lire `3x` pour `3*x` ? Pas dans `1/3*x`, qui changerait de sens.
-    fn hides_product(&self) -> bool {
-        let before = &self.text[..self.at];
-        let digits = before.iter().rev().take_while(|c| matches!(c, b'0'..=b'9' | b'.')).count();
-        let mut before = &before[..before.len() - digits];
-        if let [rest @ .., b'-'] = before {
-            before = rest;
-        }
-        digits > 0
-            && !matches!(before.last(), Some(b'/' | b'^'))
-            && self.text.get(self.at + 1).is_some_and(|c| c.is_ascii_alphabetic() || *c == b'(')
     }
 }
 
@@ -108,7 +126,7 @@ impl<'a> Iterator for Pieces<'a> {
                 self.exponent = Exponent::None;
             }
             let raised = self.is_raised();
-            let mut hidden = c == b' ' || c == b'*' && reading && self.hides_product();
+            let mut hidden = c == b' ' || c == b'*' && reading && hides_product(self.text, at);
             self.at += len;
 
             if c == b'^' {
@@ -146,8 +164,8 @@ impl<'a> Iterator for Pieces<'a> {
                 b'*' if reading => "·",
                 b'*' => "×",
                 b',' if reading => " ; ",
-                _ => match SYMBOLS.iter().find(|(name, _)| self.text[at..].starts_with(name)) {
-                    Some((_, symbol)) => symbol,
+                _ => match symbol(&self.text[at..]) {
+                    Some(symbol) => symbol,
                     None => core::str::from_utf8(&self.text[at..at + len]).unwrap_or("?"),
                 },
             };
@@ -162,12 +180,18 @@ pub const LARGE: i32 = 10;
 
 impl Piece<'_> {
     pub fn width(&self, large: bool) -> i32 {
-        self.text.chars().count() as i32 * if large && !self.raised { LARGE } else { SMALL }
+        length(self.text) * if large && !self.raised { LARGE } else { SMALL }
     }
 }
 
+/// Nombre de caractères affichés, sans le compteur optimisé (et long) de `core`.
+pub fn length(text: &str) -> i32 {
+    text.bytes().filter(|byte| byte & 0xC0 != 0x80).fold(0, |n, _| n + 1)
+}
+
+/// Largeur d'une expression écrite sur une ligne.
 pub fn width(text: &[u8], large: bool) -> i32 {
-    pieces(text, Style::Read).map(|p| p.width(large)).sum()
+    layout::measure(text, Look { large, flat: true }).width
 }
 
 #[cfg(test)]

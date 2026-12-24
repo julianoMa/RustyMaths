@@ -5,12 +5,14 @@
 #[cfg(not(target_arch = "arm"))]
 extern crate std;
 
+pub use ia::model;
+
 pub mod expr;
+pub mod history;
 pub mod input;
 pub mod label;
-pub mod math;
+pub mod layout;
 pub mod memory;
-pub mod model;
 pub mod num;
 pub mod pretty;
 pub mod query;

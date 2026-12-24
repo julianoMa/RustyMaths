@@ -1,9 +1,6 @@
 name: Compiler
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   release:
     types: [published]
   workflow_dispatch:
@@ -25,7 +22,7 @@ jobs:
       - name: Installer Rust
         run: rustup update stable --no-self-update && rustup default stable
       - name: Tester le moteur
-        run: cargo test --release --locked --target x86_64-unknown-linux-gnu
+        run: cargo test --workspace --release --locked --target x86_64-unknown-linux-gnu
 
   application:
     name: Application
@@ -56,9 +53,22 @@ jobs:
             echo "::error::rustymaths.nwa dépasse la limite de 2,5 Mo ($taille octets)"
             exit 1
           fi
-      # Même édition de liens que lors de l'installation sur la calculatrice.
-      - name: Vérifier que nwlink accepte le fichier
-        run: npx --yes -- nwlink@1.0.0 nwa-elf rustymaths.nwa "$RUNNER_TEMP/rustymaths.elf"
+      # Même édition de liens que lors de l'installation sur la calculatrice, puis
+      # essai de l'application : elle doit répondre et se fermer.
+      - name: Installer, essayer et mesurer
+        # bash s'arrête alors aussi quand l'essai échoue avant un « | tee ».
+        shell: bash
+        run: |
+          npx --yes -- nwlink@1.0.0 nwa-bin -ts 0x10000000 rustymaths.nwa app.bin
+          npx --yes -- nwlink@1.0.0 nwa-elf rustymaths.nwa app.elf
+          python3 -m venv venv && venv/bin/pip install --quiet unicorn==2.1.4
+          venv/bin/python outils/emuler.py app.bin | tee essai.txt
+          venv/bin/python outils/emuler.py app.bin --vitesse | tee -a essai.txt
+          fichier=$(stat -c %s rustymaths.nwa)
+          calculatrice=$(stat -c %s app.bin)
+          memoire=$((0x$(nm app.elf | awk '$3 == "_heap_start" { print $1 }') - 0x20000000))
+          echo "::notice title=Tailles::fichier $fichier, calculatrice $calculatrice, mémoire fixe $memoire (octets)"
+          echo "::notice title=Essai::$(sed -z 's/\n/%0A/g' essai.txt)"
       # archive: false donne directement le .nwa, sans zip.
       - uses: actions/upload-artifact@v7
         with:

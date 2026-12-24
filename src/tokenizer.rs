@@ -2,9 +2,7 @@
 use crate::text::Text;
 
 pub const SOS: u8 = 1;
-pub const EOS: u8 = 2;
 pub const UNK: u8 = 3;
-pub const OUTPUT_END: u8 = 77;
 const FIRST_TEXT: u8 = 4;
 
 #[rustfmt::skip]

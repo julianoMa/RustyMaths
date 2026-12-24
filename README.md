@@ -6,7 +6,7 @@
 
 **Une petite IA de maths qui tourne directement sur ta calculatrice NumWorks, sans Internet.**
 
-[![Compilation](https://github.com/julianoMa/RustyMaths/actions/workflows/compiler.yml/badge.svg?branch=main)](https://github.com/julianoMa/RustyMaths/actions/workflows/compiler.yml?query=branch%3Amain)
+[![Compilation](https://github.com/julianoMa/RustyMaths/actions/workflows/compiler.yml/badge.svg?event=release)](https://github.com/julianoMa/RustyMaths/actions/workflows/compiler.yml?query=event%3Arelease)
 ![NumWorks N0110, N0115 et N0120](https://img.shields.io/badge/NumWorks-N0110%20%7C%20N0115%20%7C%20N0120-FFB734)
 ![Écrit en Rust](https://img.shields.io/badge/Rust-B7410E?logo=rust&logoColor=white)
 ![Fonctionne hors ligne](https://img.shields.io/badge/hors%20ligne-100%20%25-2EA44F)
@@ -19,13 +19,21 @@ Tape une fonction, choisis une question, et RustyMaths te donne :
 
 - sa **dérivée**, une **primitive**, les solutions de **f(x) = 0** ou une **limite** ;
 - son **tableau de signe** ou son **tableau de variation**, avec les valeurs ;
-- sa **courbe**, avec les points importants.
+- sa **courbe**, avec les points importants : tu peux zoomer et t'y déplacer ;
+- les **étapes du calcul**, avec les règles utilisées.
 
-| Choisir une question | Tableau de variation |
+Les fractions et les racines sont écrites comme sur papier. Tu peux aussi retrouver tes
+dernières fonctions dans l'**historique** et passer au **thème sombre**.
+
+| Choisir une question | Dérivée |
 | :---: | :---: |
-| ![Écran d'accueil avec la grille de questions](docs/accueil.png) | ![Tableau de variation de x³-3x+1](docs/variations.png) |
-| **Courbe** | **Tableau de signe** |
-| ![Courbe de x³-3x+1](docs/courbe.png) | ![Tableau de signe de x²-5x+6](docs/signe.png) |
+| ![Écran d'accueil avec la grille de questions](docs/accueil.png) | ![Dérivée de x²/(x²+1), écrite comme sur papier](docs/fraction.png) |
+| **Étapes du calcul** | **Tableau de variation** |
+| ![Étapes de la dérivée de x²·sin(x), avec la règle du produit](docs/etapes.png) | ![Tableau de variation de x³-3x+1](docs/variations.png) |
+| **Tableau de signe** | **Courbe** |
+| ![Tableau de signe de x²-x-1, avec ses zéros exacts](docs/signe.png) | ![Courbe de x³-3x+1, agrandie, avec le curseur libre](docs/courbe.png) |
+| **Historique** | **Thème sombre** |
+| ![Historique des dernières fonctions](docs/historique.png) | ![Courbe de x/(x²+1) en thème sombre](docs/sombre.png) |
 
 ## Installation
 
@@ -41,20 +49,6 @@ Tape une fonction, choisis une question, et RustyMaths te donne :
 
 Ouvre la [page des versions](https://github.com/julianoMa/RustyMaths/releases) et
 télécharge `rustymaths.nwa` dans la version la plus récente.
-
-<details>
-<summary>Aucune version sur la page ?</summary>
-
-<br>
-
-Tu peux prendre le fichier compilé automatiquement par GitHub. Il faut être connecté à
-un compte GitHub (gratuit).
-
-1. Ouvre la [liste des compilations réussies](https://github.com/julianoMa/RustyMaths/actions/workflows/compiler.yml?query=branch%3Amain+is%3Asuccess).
-2. Clique sur la première de la liste.
-3. En bas de la page, dans `Artifacts`, clique sur `rustymaths.nwa`.
-
-</details>
 
 ### 2. L'envoyer sur la calculatrice
 
@@ -79,11 +73,33 @@ RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est p
 2. Choisis une question avec les flèches, puis appuie sur `EXE`.
 3. Appuie sur `Retour` pour revenir en arrière.
 
+**Voir les étapes.** Sous une dérivée, une primitive, une équation ou une limite, appuie
+encore sur `EXE`. Les flèches `↑` et `↓` font défiler les étapes. Si `EXE : étapes` ne
+s'affiche pas en bas de l'écran, l'application n'a pas de méthode claire à montrer.
+
+**Reprendre une fonction.** Sur le champ `f(x)`, la flèche `↑` ouvre l'historique des sept
+dernières fonctions étudiées.
+
+**Changer de thème.** La touche boîte à outils passe du thème clair au thème sombre, sur
+tous les écrans.
+
+**Quitter.** Sur le champ `f(x)`, appuie sur `Retour` pour l'effacer, puis encore sur
+`Retour` pour sortir aussitôt. C'est plus rapide que la touche `Home`, et c'est la façon
+recommandée. L'historique et le thème reviennent à zéro quand on quitte l'application.
+
 | Touche | Dans un tableau ou sur une courbe |
 | --- | --- |
 | `←` `→` | Passer d'une valeur à l'autre |
 | `EXE` | Passer du tableau à la courbe, et inversement |
 | `Var` | Choisir l'intervalle : `0,5`, `-π,π` ou `1,∞` |
+
+| Touche | Seulement sur une courbe |
+| --- | --- |
+| `+` `-` | Zoomer et dézoomer autour du point |
+| `OK` | Passer au curseur libre, puis revenir aux points du tableau |
+| `←` `→` | Déplacer le curseur libre, de plus en plus vite si on reste appuyé |
+| `↑` `↓` | Déplacer la vue vers le haut ou vers le bas |
+| `Retour` | Retrouver la vue de départ |
 
 <details>
 <summary>Lire les tableaux et écrire les fonctions</summary>
@@ -91,6 +107,7 @@ RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est p
 <br>
 
 - `≈` annonce une valeur arrondie.
+- Sur la courbe, la partie grise est hors de l'intervalle étudié.
 - `?` annonce une limite que l'application n'a pas trouvée.
 - Une double barre marque un point où la fonction n'est pas définie, ou pas dérivable
   sur la ligne de f'.
@@ -103,8 +120,23 @@ RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est p
 
 ## Peut-on se fier aux réponses ?
 
-- **Dérivée, primitive, équation et limite** viennent de l'IA, qui **se trompe parfois**.
-  Par exemple, sa dérivée de `exp(x^2)` est fausse. Vérifie toujours le résultat.
+- **Dérivée, primitive, équation et limite** sont calculées sans l'IA quand l'application
+  sait le faire, ce qui est le cas des questions courantes. Sinon, l'IA répond. Elle a
+  réussi 585 des 600 questions de notre test, mais elle **se trompe parfois** : l'application
+  vérifie donc sa réponse. Un message sous le résultat dit ce qu'il en est :
+
+  | Message | Ce que ça veut dire |
+  | --- | --- |
+  | Calculée et vérifiée, sans l'IA | Tu peux t'y fier. |
+  | Valeurs arrondies, sans l'IA | Tu peux t'y fier, mais il n'y a pas de forme exacte. |
+  | Réponse vérifiée par le calcul | L'IA a répondu juste : tu peux t'y fier. |
+  | Réponse fausse, ne t'y fie pas | L'IA s'est trompée. |
+  | Incomplet : il manque une solution | Les solutions données sont justes, mais il y en a d'autres. |
+  | Non vérifiée : l'IA peut se tromper | L'application n'a pas pu conclure : vérifie toi-même. |
+
+  Ces calculs s'appuient sur des valeurs approchées : c'est très fiable, mais ce n'est pas une
+  démonstration.
+- **Les étapes** viennent toujours du calcul, jamais de l'IA.
 - **Les tableaux et la courbe** sont calculés sans l'IA. Ils sont plus fiables, mais
   deux zéros très proches peuvent échapper à la recherche quand la fonction n'est pas
   un polynôme.

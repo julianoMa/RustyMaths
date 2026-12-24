@@ -4,13 +4,15 @@ use core::mem::{discriminant, Discriminant};
 use rustymaths::input::Input;
 use rustymaths::memory::Memory;
 use rustymaths::model::Model;
+use rustymaths::pretty::SMALL;
 use rustymaths::query::{self, Task};
-use rustymaths::study::{Kind, Mark};
+use rustymaths::study::{Error, Kind, Mark, Verdict};
 use rustymaths::text::Text;
 
+use crate::curve_view::{self, View};
 use crate::eadk::{self, Key, Keys};
 use crate::ui::{self, frame, rect, small, small_right, BACKGROUND, MUTED, PANEL, SELECTED, TEXT};
-use crate::{curve_view, table_view};
+use crate::{steps_view, table_view};
 
 /// Texte inséré par chaque touche.
 #[rustfmt::skip]
@@ -54,10 +56,15 @@ static TILES: [Tile; 6] = [
 enum Screen {
     /// Saisie de f(x) et grille des questions.
     Home,
+    /// Dernières fonctions, et celle qui est choisie.
+    History(usize),
     /// Saisie du point de la limite ou de l'intervalle d'étude.
     Detail,
     Computing,
-    Answer(Text<80>),
+    /// Sans verdict quand l'IA n'a pas pu répondre.
+    Answer(Text<168>, Option<Verdict>),
+    /// Étapes de la réponse, à partir de la ligne donnée. Elles sont dans `memory`.
+    Steps(usize, Text<168>, Option<Verdict>),
     Error(&'static str),
     /// L'étude est dans `memory` ; on retient la colonne choisie.
     Table(usize),
@@ -75,6 +82,12 @@ pub struct App<'a> {
     screen: Screen,
     /// Écran déjà dessiné, pour n'effacer que quand il change.
     drawn: Option<Discriminant<Screen>>,
+    /// Partie visible de la courbe.
+    view: View,
+    /// Colonne et cadrage de la courbe déjà dessinée.
+    shown: (usize, View),
+    /// Durée d'appui sur la touche, en tours de boucle ; 0 au premier.
+    held: u32,
     tile: usize,
     /// Sur l'accueil : la grille est active, et non le champ f(x).
     choosing: bool,
@@ -90,6 +103,9 @@ impl<'a> App<'a> {
             memory,
             screen: Screen::Home,
             drawn: None,
+            view: View::EMPTY,
+            shown: (0, View::EMPTY),
+            held: 0,
             tile: 0,
             choosing: false,
             expr: Input::default(),
@@ -98,17 +114,17 @@ impl<'a> App<'a> {
         }
     }
 
-    /// Boucle principale, jusqu'à l'appui sur Home.
+    /// Boucle principale, jusqu'à l'appui sur Home, ou sur Retour quand il n'y a
+    /// plus rien à effacer.
     pub fn run(&mut self) {
         self.draw();
         // Une touche encore enfoncée au lancement ne compte pas.
         let mut previous = Keys::scan();
-        let mut held = 0;
         loop {
             let keys = Keys::scan();
             let mut pressed = keys.newly_pressed(previous);
-            held = if pressed.is_empty() && !keys.is_empty() { held + 1 } else { 0 };
-            if held >= REPEAT_DELAY && held % 2 == 0 {
+            self.held = if pressed.is_empty() && !keys.is_empty() { self.held + 1 } else { 0 };
+            if self.held >= REPEAT_DELAY && self.held % 2 == 0 {
                 pressed = keys.repeatable();
             }
             if pressed.contains(Key::Home) {
@@ -119,6 +135,10 @@ impl<'a> App<'a> {
                 eadk::sleep_ms(HOME_TIMEOUT_MS);
                 return;
             }
+            // Le système n'intercepte pas Retour : on peut rendre la main aussitôt.
+            if pressed.contains(Key::Back) && self.can_quit() {
+                return;
+            }
             if !pressed.is_empty() {
                 self.handle(pressed);
                 self.draw();
@@ -126,6 +146,11 @@ impl<'a> App<'a> {
             eadk::sleep_ms(50);
             previous = keys;
         }
+    }
+
+    /// Sur le champ f(x) vide, Retour quitte l'application.
+    fn can_quit(&self) -> bool {
+        matches!(self.screen, Screen::Home) && !self.choosing && self.expr.is_empty()
     }
 
     fn question(&self) -> Question {
@@ -140,9 +165,17 @@ impl<'a> App<'a> {
     // --- Clavier ---
 
     fn handle(&mut self, pressed: Keys) {
+        if pressed.contains(Key::Toolbox) {
+            ui::toggle_theme();
+            // Tout l'écran change de couleur.
+            self.drawn = None;
+            return;
+        }
         let enter = pressed.contains(Key::Exe) || pressed.contains(Key::Ok);
+        let has_steps = self.has_steps();
         match self.screen {
             Screen::Home => self.handle_home(pressed, enter),
+            Screen::History(row) => self.handle_history(row, pressed, enter),
             Screen::Detail => {
                 if enter {
                     // Une limite a besoin d'un point.
@@ -158,7 +191,22 @@ impl<'a> App<'a> {
                 }
             }
             Screen::Computing => {}
-            Screen::Answer(_) | Screen::Error(_) => {
+            Screen::Answer(answer, verdict) if enter && has_steps => {
+                self.screen = Screen::Steps(0, answer, verdict);
+            }
+            Screen::Steps(top, answer, verdict) => {
+                let more = self.memory.workspace().is_some_and(|w| steps_view::overflows(w, top));
+                if enter || pressed.contains(Key::Back) {
+                    self.screen = Screen::Answer(answer, verdict);
+                } else if pressed.contains(Key::Up) {
+                    self.screen = Screen::Steps(top.saturating_sub(1), answer, verdict);
+                } else if pressed.contains(Key::Down) {
+                    self.screen = Screen::Steps(top + more as usize, answer, verdict);
+                } else {
+                    self.leave(pressed);
+                }
+            }
+            Screen::Answer(..) | Screen::Error(_) => {
                 if enter || pressed.contains(Key::Back) {
                     self.screen = Screen::Home;
                 } else {
@@ -167,17 +215,11 @@ impl<'a> App<'a> {
             }
             Screen::Table(column) => match self.browse(column, pressed) {
                 Some(column) => self.screen = Screen::Table(column),
-                None if enter => self.screen = Screen::Curve(column),
+                None if enter => self.open_curve(column),
                 None if pressed.contains(Key::Back) => self.screen = Screen::Home,
                 None => self.leave(pressed),
             },
-            Screen::Curve(column) => match self.browse(column, pressed) {
-                Some(column) => self.screen = Screen::Curve(column),
-                None if enter || pressed.contains(Key::Back) => {
-                    self.screen = Screen::Table(column);
-                }
-                None => self.leave(pressed),
-            },
+            Screen::Curve(column) => self.handle_curve(column, pressed),
         }
     }
 
@@ -185,6 +227,10 @@ impl<'a> App<'a> {
         if !self.choosing {
             if enter || pressed.contains(Key::Down) {
                 self.choosing = !self.expr.is_empty();
+            } else if pressed.contains(Key::Up) {
+                if !self.memory.history.items().is_empty() {
+                    self.screen = Screen::History(0);
+                }
             } else if pressed.contains(Key::Back) {
                 self.expr.clear();
             } else {
@@ -213,6 +259,22 @@ impl<'a> App<'a> {
         }
     }
 
+    fn handle_history(&mut self, row: usize, pressed: Keys, enter: bool) {
+        let items = self.memory.history.items();
+        if enter {
+            self.expr.set(items[row].as_bytes());
+            self.screen = Screen::Home;
+        } else if pressed.contains(Key::Back) {
+            self.screen = Screen::Home;
+        } else if pressed.contains(Key::Up) {
+            self.screen = Screen::History(row.saturating_sub(1));
+        } else if pressed.contains(Key::Down) {
+            self.screen = Screen::History((row + 1).min(items.len() - 1));
+        } else {
+            self.type_in(pressed);
+        }
+    }
+
     /// Depuis un résultat : Var règle le point ou l'intervalle, et une touche de
     /// saisie reprend l'expression.
     fn leave(&mut self, pressed: Keys) {
@@ -232,6 +294,42 @@ impl<'a> App<'a> {
         }
     }
 
+    fn open_curve(&mut self, column: usize) {
+        if let Some(work) = self.memory.workspace() {
+            self.view = View::new(work.table());
+            self.screen = Screen::Curve(column);
+        }
+    }
+
+    fn handle_curve(&mut self, column: usize, pressed: Keys) {
+        let moved = self.browse(column, pressed);
+        let Some(work) = self.memory.workspace() else { return };
+        let view = &mut self.view;
+        if pressed.contains(Key::Exe) || (pressed.contains(Key::Back) && !view.moved) {
+            view.reset(work);
+            self.screen = Screen::Table(column);
+        } else if pressed.contains(Key::Back) {
+            view.reset(work);
+        } else if pressed.contains(Key::Ok) {
+            view.toggle_free(work, column);
+        } else if pressed.contains(Key::Plus) || pressed.contains(Key::Minus) {
+            view.zoom(work, column, pressed.contains(Key::Plus));
+        } else if pressed.contains(Key::Up) || pressed.contains(Key::Down) {
+            view.pan(work, pressed.contains(Key::Up));
+        } else if let Some(next) = moved {
+            if view.free.is_some() {
+                // De plus en plus vite quand la touche reste enfoncée.
+                let step = (1 + self.held.saturating_sub(REPEAT_DELAY - 2) / 2).min(12) as i32;
+                view.slide(work, if pressed.contains(Key::Left) { -step } else { step });
+            } else {
+                view.show_column(work, next);
+                self.screen = Screen::Curve(next);
+            }
+        } else {
+            self.leave(pressed);
+        }
+    }
+
     /// Colonne choisie après l'appui sur une flèche.
     fn browse(&mut self, column: usize, pressed: Keys) -> Option<usize> {
         let last = self.memory.workspace()?.table().columns().len() - 1;
@@ -247,17 +345,15 @@ impl<'a> App<'a> {
     // --- Calcul ---
 
     fn compute(&mut self) {
+        self.memory.history.push(self.expr.as_bytes());
         self.screen = Screen::Computing;
         self.draw();
 
         self.screen = match self.question() {
             Question::Ask(task) => {
-                let mut answer = Text::new();
-                let expr = query::space_operators(self.expr.as_bytes());
-                let point = if task == Task::Limit { self.point.as_bytes() } else { b"" };
-                let state = self.memory.state();
-                query::ask(&self.model, state, task, expr.as_bytes(), point, &mut answer);
-                Screen::Answer(answer)
+                let screen = self.answer(task);
+                self.explain(task, &screen);
+                screen
             }
             Question::Study(kind) => {
                 let work = self.memory.new_workspace();
@@ -272,42 +368,110 @@ impl<'a> App<'a> {
         };
     }
 
+    /// Prépare les étapes d'une réponse sûre, s'il y a une méthode à montrer.
+    fn explain(&mut self, task: Task, screen: &Screen) {
+        let work = self.memory.new_workspace();
+        let Screen::Answer(answer, Some(verdict)) = screen else { return };
+        if matches!(verdict, Verdict::Exact | Verdict::Rounded | Verdict::Right) {
+            work.explain(task, self.expr.as_bytes(), self.point.as_bytes(), answer.as_bytes());
+        }
+    }
+
+    fn has_steps(&mut self) -> bool {
+        self.memory.workspace().is_some_and(|work| !work.steps.is_empty())
+    }
+
+    /// Réponse calculée sans l'IA si possible. Sinon, réponse de l'IA suivie de sa
+    /// vérification. L'IA et les calculs se partagent la même mémoire, l'un après
+    /// l'autre.
+    fn answer(&mut self, task: Task) -> Screen {
+        let mut answer = Text::new();
+        let expr = self.expr.as_bytes();
+        let point = if task == Task::Limit { self.point.as_bytes() } else { b"" };
+        let rounded = match self.memory.new_workspace().exact(task, expr, point, &mut answer) {
+            Ok(Verdict::Rounded) => Some(answer),
+            Ok(verdict) => return Screen::Answer(answer, Some(verdict)),
+            Err(error @ Error::Syntax) => return Screen::Error(error.message()),
+            // Trop compliqué pour le calcul.
+            Err(_) => None,
+        };
+        // L'IA connaît peut-être une forme exacte.
+        let spaced = query::space_operators(expr);
+        let state = self.memory.state();
+        query::ask(&self.model, state, task, spaced.as_bytes(), point, &mut answer);
+        let verdict = (!answer.as_bytes().starts_with(b"Trop long"))
+            .then(|| self.memory.new_workspace().check(task, expr, point, answer.as_bytes()));
+        match rounded {
+            Some(rounded) if verdict != Some(Verdict::Right) => {
+                Screen::Answer(rounded, Some(Verdict::Rounded))
+            }
+            _ => Screen::Answer(answer, verdict),
+        }
+    }
+
     // --- Dessin ---
 
     fn draw(&mut self) {
         eadk::wait_for_vblank();
         let screen = discriminant(&self.screen);
         let changed = self.drawn.replace(screen) != Some(screen);
+        if let Screen::Curve(column) = self.screen {
+            let previous = core::mem::replace(&mut self.shown, (column, self.view));
+            if !changed {
+                // Le titre et l'expression ne bougent pas.
+                if let Some(work) = self.memory.workspace() {
+                    curve_view::update(work, previous, column, &self.view);
+                }
+                let mode = |view: &View| (view.moved, view.free.is_some());
+                if mode(&previous.1) != mode(&self.view) {
+                    self.draw_curve_help();
+                }
+                return;
+            }
+        }
         // Le tableau et la courbe couvrent eux-mêmes tout l'écran.
-        if changed && !matches!(self.screen, Screen::Table(_) | Screen::Curve(_)) {
+        let scrolled = matches!(self.screen, Screen::Steps(..));
+        if scrolled || changed && !matches!(self.screen, Screen::Table(_) | Screen::Curve(_)) {
             ui::clear();
         }
         let name = TILES[self.tile].name;
         ui::title(match self.screen {
             Screen::Home => "rad",
+            Screen::History(_) => "Historique",
             Screen::Curve(_) => "Courbe",
+            Screen::Steps(..) => "Étapes",
             _ => name,
         });
 
+        let has_steps = self.has_steps();
         let expr = self.expr.as_bytes();
         match &self.screen {
             Screen::Home => self.draw_home(),
+            &Screen::History(row) => self.draw_history(row),
             Screen::Detail => self.draw_detail(),
             Screen::Computing => {
-                ui::formula("f(x)=", expr, 26, ui::WIDTH - 8);
+                ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
                 small("Calcul en cours...", 97, 112, MUTED, BACKGROUND);
                 ui::help("", "", "");
             }
-            Screen::Answer(answer) => {
-                ui::formula("f(x)=", expr, 26, ui::WIDTH - 8);
+            Screen::Answer(answer, verdict) => {
+                ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
                 self.draw_answer(answer.as_bytes());
-                self.draw_result_help();
+                if let Some(verdict) = verdict {
+                    draw_verdict(*verdict);
+                }
+                self.draw_result_help(has_steps);
+            }
+            &Screen::Steps(top, ..) => {
+                if let Some(work) = self.memory.workspace() {
+                    steps_view::draw(work, top);
+                }
             }
             Screen::Error(message) => {
-                ui::formula("f(x)=", expr, 26, ui::WIDTH - 8);
+                ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
                 rect(8, 56, ui::WIDTH - 16, 40, SELECTED);
                 small(message, 16, 69, TEXT, SELECTED);
-                self.draw_result_help();
+                self.draw_result_help(false);
             }
             &Screen::Table(column) => {
                 if let Some(work) = self.memory.workspace() {
@@ -317,16 +481,27 @@ impl<'a> App<'a> {
             }
             &Screen::Curve(column) => {
                 if let Some(work) = self.memory.workspace() {
-                    curve_view::draw(work, expr, column);
+                    curve_view::draw(work, expr, column, &self.view);
                 }
-                ui::help("<> : point", "EXE : tableau", "Var : bornes");
+                self.draw_curve_help();
             }
         }
     }
 
+    fn draw_curve_help(&self) {
+        let left = if self.view.free.is_some() { "OK : points" } else { "OK : libre" };
+        let right = if self.view.moved { "Retour : tout" } else { "EXE : tableau" };
+        ui::help(left, "+/- : zoom", right);
+    }
+
     fn draw_home(&self) {
         small("f(x) =", 10, 25, MUTED, BACKGROUND);
-        ui::field(&self.expr, 42, !self.choosing);
+        if !self.memory.history.items().is_empty() {
+            let color = if self.choosing { MUTED } else { ui::ACCENT };
+            small_right("historique", ui::WIDTH - 10, 25, color, BACKGROUND);
+            ui::arrow(ui::WIDTH - 88, 36, ui::WIDTH - 88, 27, 5, color);
+        }
+        ui::field(&self.expr, 41, !self.choosing);
         small("Que veux-tu savoir ?", 10, 84, MUTED, BACKGROUND);
         for (i, tile) in TILES.iter().enumerate() {
             let selected = self.choosing && i == self.tile;
@@ -347,13 +522,32 @@ impl<'a> App<'a> {
         }
         if self.choosing {
             ui::help("EXE : ouvrir", "", "Retour : modifier f(x)");
+        } else if self.can_quit() {
+            let theme = if ui::is_dark() { "clair" } else { "sombre" };
+            ui::help("Outils : thème", "", "Retour : quitter");
+            small(theme, 8 + 15 * SMALL, ui::BOTTOM + 3, MUTED, PANEL);
         } else {
             ui::help("EXE : choisir", "", "Retour : effacer");
         }
     }
 
+    fn draw_history(&self, selected: usize) {
+        const ROW: i32 = 28;
+        for (i, item) in self.memory.history.items().iter().enumerate() {
+            let y = ui::TOP + 1 + i as i32 * ROW;
+            let bg = if i == selected { SELECTED } else { BACKGROUND };
+            rect(0, y, ui::WIDTH, ROW, bg);
+            rect(0, y, if i == selected { 4 } else { 0 }, ROW, ui::ACCENT);
+            if !ui::fit("", item.as_bytes(), 12, (y + 2, ui::WIDTH - 8, y + ROW - 1), bg) {
+                // Trop longue : le bord de l'écran la coupe.
+                ui::math(item.as_bytes(), 12, y + 7, false, TEXT, bg);
+            }
+        }
+        ui::help("EXE : reprendre", "", "Retour : fermer");
+    }
+
     fn draw_detail(&self) {
-        ui::formula("f(x)=", self.expr.as_bytes(), 26, ui::WIDTH - 8);
+        ui::formula("f(x)=", self.expr.as_bytes(), ui::TOP + 1, 55, ui::WIDTH - 8);
         if matches!(self.question(), Question::Study(_)) {
             small("Bornes de l'intervalle, a,b", 10, 58, MUTED, BACKGROUND);
             ui::field(&self.interval, 76, true);
@@ -385,18 +579,36 @@ impl<'a> App<'a> {
         if answer.starts_with(b"Trop long") {
             small("Trop long pour ma mémoire", 16, 90, TEXT, PANEL);
         } else {
-            ui::paragraph(answer, 90, 168, PANEL);
+            ui::paragraph(answer, 86, 168, PANEL);
         }
     }
 
-    fn draw_result_help(&self) {
+    fn draw_result_help(&self, has_steps: bool) {
         let detail = match self.question() {
             Question::Ask(Task::Limit) => "Var : point",
             Question::Study(_) => "Var : bornes",
             _ => "",
         };
-        ui::help(detail, "", "Retour : fermer");
+        let steps = if has_steps { "EXE : étapes" } else { "" };
+        // Sans autre touche à gauche, la plus utile prend sa place.
+        let (left, middle) = if detail.is_empty() { (steps, "") } else { (detail, steps) };
+        ui::help(left, middle, "Retour : fermer");
     }
+}
+
+/// Bandeau sous la réponse : peut-on s'y fier ?
+fn draw_verdict(verdict: Verdict) {
+    let (message, color, tint) = match verdict {
+        Verdict::Exact => ("Calculée et vérifiée, sans l'IA", ui::UP, ui::UP_TINT),
+        Verdict::Rounded => ("Valeurs arrondies, sans l'IA", ui::UP, ui::UP_TINT),
+        Verdict::Right => ("Réponse vérifiée par le calcul", ui::UP, ui::UP_TINT),
+        Verdict::Wrong => ("Réponse fausse, ne t'y fie pas", ui::DOWN, ui::DOWN_TINT),
+        Verdict::Missing => ("Incomplet : il manque une solution", ui::DOWN, ui::DOWN_TINT),
+        Verdict::Unsure => ("Non vérifiée : l'IA peut se tromper", TEXT, SELECTED),
+    };
+    rect(8, 180, ui::WIDTH - 16, 32, tint);
+    rect(8, 180, 4, 32, color);
+    small(message, 20, 189, color, tint);
 }
 
 /// Applique les touches de saisie à un champ.

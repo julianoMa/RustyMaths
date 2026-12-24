@@ -13,6 +13,8 @@ rustflags = [
     "-C", "force-unwind-tables=no",
     "-C", "link-arg=--relocatable",
     "-C", "link-arg=-no-gc-sections",
-    # Retire le débogage et le bitcode, que la calculatrice n'utilise pas.
-    "-C", "link-arg=-Tdiscard.ld",
+    # Retire les noms qui ne servent pas à l'édition de liens finale.
+    "-C", "link-arg=--discard-all",
+    # Regroupe les sections et retire le débogage, le bitcode, etc.
+    "-C", "link-arg=-Tsections.ld",
 ]

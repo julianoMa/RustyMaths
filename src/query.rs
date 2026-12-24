@@ -44,6 +44,8 @@ pub fn space_operators(expr: &[u8]) -> Text<64> {
 }
 
 /// Écrit la réponse du modèle dans `out`. Un `point` vide est ignoré.
+// À part, pour que ses tampons ne restent pas sur la pile pendant la vérification.
+#[inline(never)]
 pub fn ask<const N: usize>(
     model: &Model,
     state: &mut State,

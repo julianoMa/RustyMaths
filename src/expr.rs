@@ -7,6 +7,9 @@ use core::ptr::addr_of_mut;
 
 use crate::num::Num;
 
+pub(crate) mod formula;
+mod integral;
+
 pub const MAX_NODES: usize = 700;
 const MAX_DEPTH: usize = 16;
 const MAX_FACTORS: usize = 12;
@@ -20,6 +23,8 @@ pub enum Node {
     /// Fraction irréductible, de dénominateur positif.
     Rat(i64, i64),
     Pi,
+    /// La constante d'intégration : sa valeur est inconnue.
+    Constant,
     X,
     Add(Id, Id),
     Mul(Id, Id),
@@ -30,6 +35,8 @@ pub enum Node {
     Sqrt(Id),
     Sin(Id),
     Cos(Id),
+    Atan(Id),
+    Asin(Id),
     Abs(Id),
     Sign(Id),
 }
@@ -37,7 +44,7 @@ pub enum Node {
 impl Node {
     pub fn children(self) -> [Option<Id>; 2] {
         match self {
-            Node::Rat(..) | Node::Pi | Node::X => [None, None],
+            Node::Rat(..) | Node::Pi | Node::Constant | Node::X => [None, None],
             Node::Add(a, b) | Node::Mul(a, b) | Node::Div(a, b) | Node::Pow(a, b) => {
                 [Some(a), Some(b)]
             }
@@ -46,6 +53,8 @@ impl Node {
             | Node::Sqrt(a)
             | Node::Sin(a)
             | Node::Cos(a)
+            | Node::Atan(a)
+            | Node::Asin(a)
             | Node::Abs(a)
             | Node::Sign(a) => [Some(a), None],
         }
@@ -61,7 +70,11 @@ impl NodeSet {
         self.0[id as usize / 32] >> (id % 32) & 1 != 0
     }
 
-    fn insert(&mut self, id: Id) {
+    pub(crate) const fn new() -> Self {
+        Self([0; MAX_NODES.div_ceil(32)])
+    }
+
+    pub(crate) fn insert(&mut self, id: Id) {
         self.0[id as usize / 32] |= 1 << (id % 32);
     }
 }
@@ -88,10 +101,10 @@ pub struct Exprs {
 }
 
 /// Produit `coef * f1^(n1/2) * f2^(n2/2) * ...`
-struct Product {
-    coef: (i64, i64),
-    factors: [(Id, i32); MAX_FACTORS],
-    len: usize,
+pub(crate) struct Product {
+    pub coef: (i64, i64),
+    pub factors: [(Id, i32); MAX_FACTORS],
+    pub len: usize,
 }
 
 impl Product {
@@ -120,7 +133,7 @@ impl Product {
     }
 }
 
-fn gcd(mut a: u64, mut b: u64) -> u64 {
+pub(crate) fn gcd(mut a: u64, mut b: u64) -> u64 {
     while b != 0 {
         (a, b) = (b, a % b);
     }
@@ -139,11 +152,11 @@ fn reduce(p: i128, q: i128) -> Option<(i64, i64)> {
     Some((p / g, q / g))
 }
 
-fn rat_mul(a: (i64, i64), b: (i64, i64)) -> Option<(i64, i64)> {
+pub(crate) fn rat_mul(a: (i64, i64), b: (i64, i64)) -> Option<(i64, i64)> {
     reduce(a.0 as i128 * b.0 as i128, a.1 as i128 * b.1 as i128)
 }
 
-fn rat_add(a: (i64, i64), b: (i64, i64)) -> Option<(i64, i64)> {
+pub(crate) fn rat_add(a: (i64, i64), b: (i64, i64)) -> Option<(i64, i64)> {
     reduce(a.0 as i128 * b.1 as i128 + b.0 as i128 * a.1 as i128, a.1 as i128 * b.1 as i128)
 }
 
@@ -167,6 +180,18 @@ impl Exprs {
         }
     }
 
+    /// Nombre de nœuds, à rendre à `rollback`.
+    pub(crate) fn mark(&self) -> usize {
+        self.len
+    }
+
+    /// Oublie les nœuds ajoutés depuis que le tableau en comptait `len`.
+    pub(crate) fn rollback(&mut self, len: usize) {
+        self.len = len;
+        self.full = false;
+        self.order_root = None;
+    }
+
     pub fn is_full(&self) -> bool {
         self.full
     }
@@ -175,7 +200,7 @@ impl Exprs {
         self.nodes[id as usize]
     }
 
-    fn insert(&mut self, node: Node) -> Id {
+    pub(crate) fn insert(&mut self, node: Node) -> Id {
         if let Some(i) = self.nodes[..self.len].iter().position(|&n| n == node) {
             return i as Id;
         }
@@ -194,7 +219,7 @@ impl Exprs {
 
     /// Les nœuds dont dépend `root`, lui compris.
     pub fn reachable(&self, root: Id) -> NodeSet {
-        let mut set = NodeSet([0; MAX_NODES.div_ceil(32)]);
+        let mut set = NodeSet::new();
         set.insert(root);
         for id in (0..=root).rev() {
             if set.contains(id) {
@@ -221,7 +246,17 @@ impl Exprs {
     // --- Lecture ---
 
     pub fn parse(&mut self, text: &[u8]) -> Result<Id, SyntaxError> {
-        let mut parser = Parser { exprs: self, text, depth: 0 };
+        self.read(text, false)
+    }
+
+    /// Lit une réponse du modèle, où `C` est une constante et `k`, comme x, la
+    /// variable.
+    pub fn parse_answer(&mut self, text: &[u8]) -> Result<Id, SyntaxError> {
+        self.read(text, true)
+    }
+
+    fn read(&mut self, text: &[u8], answer: bool) -> Result<Id, SyntaxError> {
+        let mut parser = Parser { exprs: self, text, depth: 0, answer };
         let id = parser.expression(0)?;
         if parser.text.is_empty() {
             Ok(id)
@@ -248,6 +283,7 @@ impl Exprs {
             self.values[id] = match self.nodes[id] {
                 Node::Rat(p, q) => Num::ratio(p, q),
                 Node::Pi => Num::new(core::f64::consts::PI, 1.3e-16),
+                Node::Constant => Num::UNKNOWN,
                 Node::X => x,
                 Node::Add(a, b) => v(a).add(v(b)),
                 Node::Mul(a, b) => v(a).mul(v(b)),
@@ -261,6 +297,8 @@ impl Exprs {
                 Node::Sqrt(a) => v(a).sqrt(),
                 Node::Sin(a) => v(a).sin(),
                 Node::Cos(a) => v(a).cos(),
+                Node::Atan(a) => v(a).atan(),
+                Node::Asin(a) => v(a).asin(),
                 Node::Abs(a) => v(a).abs(),
                 Node::Sign(a) => match v(a) {
                     u if u.sign() != 0 => Num::new(u.sign() as f64, 0.0),
@@ -305,7 +343,7 @@ impl Exprs {
         }
     }
 
-    fn product(&self, id: Id) -> Option<Product> {
+    pub(crate) fn product(&self, id: Id) -> Option<Product> {
         let mut out = Product { coef: (1, 1), factors: [(0, 0); MAX_FACTORS], len: 0 };
         self.split(id, 1, &mut out, 0)?;
         Some(out)
@@ -328,7 +366,7 @@ impl Exprs {
         self.insert(Node::Mul(whole, root))
     }
 
-    fn build(&mut self, product: &Product) -> Id {
+    pub(crate) fn build(&mut self, product: &Product) -> Id {
         if product.coef.0 == 0 {
             return self.int(0);
         }
@@ -396,13 +434,16 @@ impl Exprs {
             }
         }
         if common.len == 0 {
-            return None;
+            let (p, q) = self.pythagoras(&pa, &pb)?;
+            return Some(self.insert(Node::Rat(p, q)));
         }
         for &(base, half) in &common.factors[..common.len] {
             pa.push(base, -half)?;
             pb.push(base, -half)?;
         }
-        let sum = if pa.len == 0 && pb.len == 0 {
+        let sum = if let Some((p, q)) = self.pythagoras(&pa, &pb) {
+            self.insert(Node::Rat(p, q))
+        } else if pa.len == 0 && pb.len == 0 {
             let (p, q) = rat_add(pa.coef, pb.coef)?;
             self.insert(Node::Rat(p, q))
         } else {
@@ -413,12 +454,30 @@ impl Exprs {
         Some(self.mul(common, sum))
     }
 
-    fn pow(&mut self, a: Id, n: Id) -> Id {
+    /// `c*sin(u)^2 + c*cos(u)^2` vaut c.
+    fn pythagoras(&self, a: &Product, b: &Product) -> Option<(i64, i64)> {
+        let (&[(f, 4)], &[(g, 4)]) = (&a.factors[..a.len], &b.factors[..b.len]) else {
+            return None;
+        };
+        match (self.node(f), self.node(g)) {
+            (Node::Sin(u), Node::Cos(v)) | (Node::Cos(u), Node::Sin(v)) => {
+                (u == v && a.coef == b.coef).then_some(a.coef)
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn pow(&mut self, a: Id, n: Id) -> Id {
         match self.node(n) {
             Node::Rat(0, _) => self.int(1),
             Node::Rat(1, 1) => a,
             Node::Rat(1, 2) => self.insert(Node::Sqrt(a)),
             Node::Rat(_, 1) => self.combine(Node::Pow(a, n)),
+            Node::Rat(half @ -1000..=1000, 2) => {
+                let mut factors = [(0, 0); MAX_FACTORS];
+                factors[0] = (a, half as i32);
+                self.build(&Product { coef: (1, 1), factors, len: 1 })
+            }
             _ => self.insert(Node::Pow(a, n)),
         }
     }
@@ -429,7 +488,7 @@ impl Exprs {
         for id in (0..=root).filter(|&id| set.contains(id)) {
             let image = |child: Id| self.images[child as usize];
             let result = match self.node(id) {
-                node @ (Node::Rat(..) | Node::Pi | Node::X) => self.insert(node),
+                node @ (Node::Rat(..) | Node::Pi | Node::Constant | Node::X) => self.insert(node),
                 Node::Add(a, b) => self.add(image(a), image(b)),
                 Node::Mul(a, b) => self.mul(image(a), image(b)),
                 Node::Div(a, b) => self.div(image(a), image(b)),
@@ -439,6 +498,8 @@ impl Exprs {
                 Node::Sqrt(a) => self.insert(Node::Sqrt(image(a))),
                 Node::Sin(a) => self.insert(Node::Sin(image(a))),
                 Node::Cos(a) => self.insert(Node::Cos(image(a))),
+                Node::Atan(a) => self.insert(Node::Atan(image(a))),
+                Node::Asin(a) => self.insert(Node::Asin(image(a))),
                 Node::Abs(a) => self.insert(Node::Abs(image(a))),
                 Node::Sign(a) => self.insert(Node::Sign(image(a))),
             };
@@ -453,7 +514,7 @@ impl Exprs {
         for id in (0..=root).filter(|&id| set.contains(id)) {
             let d = |child: Id| self.images[child as usize];
             let result = match self.node(id) {
-                Node::Rat(..) | Node::Pi | Node::Sign(_) => self.int(0),
+                Node::Rat(..) | Node::Pi | Node::Constant | Node::Sign(_) => self.int(0),
                 Node::X => self.int(1),
                 Node::Add(a, b) => self.add(d(a), d(b)),
                 Node::Mul(a, b) => {
@@ -492,6 +553,19 @@ impl Exprs {
                     let product = self.mul(sin, da);
                     self.negate(product)
                 }
+                Node::Atan(a) | Node::Asin(a) => {
+                    let da = d(a);
+                    let (one, two) = (self.int(1), self.int(2));
+                    let square = self.pow(a, two);
+                    let den = if matches!(self.node(id), Node::Atan(_)) {
+                        self.add(one, square)
+                    } else {
+                        let minus = self.negate(square);
+                        let inner = self.add(one, minus);
+                        self.insert(Node::Sqrt(inner))
+                    };
+                    self.div(da, den)
+                }
                 Node::Abs(a) => {
                     let da = d(a);
                     let sign = self.insert(Node::Sign(a));
@@ -503,7 +577,7 @@ impl Exprs {
         self.images[root as usize]
     }
 
-    fn negate(&mut self, a: Id) -> Id {
+    pub(crate) fn negate(&mut self, a: Id) -> Id {
         let minus = self.int(-1);
         self.mul(minus, a)
     }
@@ -591,6 +665,8 @@ struct Parser<'a> {
     exprs: &'a mut Exprs,
     text: &'a [u8],
     depth: usize,
+    /// Le texte est une réponse : `C` et `k` ont un sens.
+    answer: bool,
 }
 
 impl Parser<'_> {
@@ -633,7 +709,7 @@ impl Parser<'_> {
                 b'+' | b'-' => 0,
                 b'*' | b'/' => 1,
                 b'^' => 4,
-                b')' | b',' => break,
+                b')' | b',' | b'|' => break,
                 _ => 3,
             };
             if priority < min {
@@ -678,6 +754,23 @@ impl Parser<'_> {
         match self.peek() {
             Some(b'0'..=b'9' | b'.') => return self.number(),
             Some(b'(') => return self.group(),
+            Some(b'|') => {
+                self.eat(b"|");
+                let u = self.expression(0)?;
+                return if self.eat(b"|") {
+                    Ok(self.exprs.insert(Node::Abs(u)))
+                } else {
+                    Err(SyntaxError)
+                };
+            }
+            Some(b'C') if self.answer => {
+                self.eat(b"C");
+                return Ok(self.exprs.insert(Node::Constant));
+            }
+            Some(b'k') if self.answer => {
+                self.eat(b"k");
+                return Ok(self.exprs.insert(Node::X));
+            }
             _ => {}
         }
         if self.eat(b"x") {
@@ -686,7 +779,7 @@ impl Parser<'_> {
         if self.eat(b"pi") {
             return Ok(self.exprs.insert(Node::Pi));
         }
-        for name in ["exp", "ln", "log", "sqrt", "sin", "cos", "tan", "abs"] {
+        for name in ["exp", "ln", "log", "sqrt", "sin", "cos", "tan", "arctan", "arcsin", "abs"] {
             if !self.eat(name.as_bytes()) {
                 continue;
             }
@@ -701,6 +794,8 @@ impl Parser<'_> {
                 "sqrt" => Node::Sqrt(u),
                 "sin" => Node::Sin(u),
                 "cos" => Node::Cos(u),
+                "arctan" => Node::Atan(u),
+                "arcsin" => Node::Asin(u),
                 "tan" => {
                     Node::Div(self.exprs.insert(Node::Sin(u)), self.exprs.insert(Node::Cos(u)))
                 }

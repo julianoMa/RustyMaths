@@ -177,6 +177,6 @@ fn memoire_partagee() {
         assert_eq!(memory.workspace().unwrap().table().columns().len(), 3);
         let mut out = Text::<80>::new();
         ask(&model, memory.state(), Task::Derive, b"x^3 +2*x", b"", &mut out);
-        assert_eq!(out.as_str(), "3*x^2 +2");
+        assert_eq!(out.as_str(), "3*x^2+2");
     }
 }

@@ -11,6 +11,12 @@ use crate::expr::{Exprs, Id, Node, Poly, MAX_DEGREE};
 use crate::label::{snap, Label};
 use crate::num::{abs, Num};
 
+mod check;
+mod exact;
+mod steps;
+pub use check::Verdict;
+pub use steps::{Look, Steps};
+
 /// Nombre maximal de colonnes d'un tableau.
 pub const MAX_COLUMNS: usize = 20;
 const MAX_POINTS: usize = 40;
@@ -116,13 +122,34 @@ enum Limit {
     Unknown,
 }
 
-/// Mémoire de travail (environ 50 Ko) : à placer en statique, pas sur la pile.
+/// Points d'une courbe, une ordonnée par colonne de l'écran.
+pub type Curve = [f32; 320];
+
+/// Courbe déjà calculée, pour ne pas la recalculer à chaque touche.
+pub struct Trace {
+    /// NaN là où la fonction n'est pas définie.
+    pub values: Curve,
+    /// Cadrage vertical.
+    pub low: f32,
+    pub high: f32,
+    /// Première colonne du tableau affichée, dont dépend l'échelle ; `None` tant
+    /// que rien n'est calculé.
+    pub first: Option<usize>,
+}
+
+/// Mémoire de travail (environ 70 Ko) : à placer en statique, pas sur la pile.
 pub struct Workspace {
     exprs: Exprs,
     limits: [Limit; crate::expr::MAX_NODES],
     table: Table,
     /// La fonction étudiée.
     root: Id,
+    /// La courbe en plein écran, puis celle sous le tableau.
+    pub traces: [Trace; 2],
+    /// Pour trier les ordonnées, trop nombreuses pour la pile.
+    pub sorted: Curve,
+    /// Les étapes de la dernière réponse.
+    pub steps: Steps,
 }
 
 /// Abscisse et incertitude.
@@ -203,6 +230,15 @@ impl Workspace {
             addr_of_mut!((*p).table.restricted).write(false);
             addr_of_mut!((*p).table.len).write(0);
             addr_of_mut!((*p).root).write(0);
+            for i in 0..2 {
+                let trace = addr_of_mut!((*p).traces[i]);
+                addr_of_mut!((*trace).values).write_bytes(0, 1);
+                addr_of_mut!((*trace).low).write(0.0);
+                addr_of_mut!((*trace).high).write(0.0);
+                addr_of_mut!((*trace).first).write(None);
+            }
+            addr_of_mut!((*p).sorted).write_bytes(0, 1);
+            Steps::init(addr_of_mut!((*p).steps));
             &mut *p
         }
     }
@@ -213,7 +249,9 @@ impl Workspace {
 
     /// Étudie `expr` sur `interval` ("a,b", ou vide pour tous les réels) et
     /// remplit le tableau. La mémoire doit venir d'être initialisée.
+    #[inline(never)]
     pub fn study(&mut self, kind: Kind, expr: &[u8], interval: &[u8]) -> Result<(), Error> {
+        self.traces.iter_mut().for_each(|t| t.first = None);
         self.table.len = 0;
         self.table.kind = kind;
         let f = self.exprs.parse(expr).map_err(|_| Error::Syntax)?;
@@ -686,15 +724,27 @@ impl Workspace {
     }
 
     fn node_limit(&mut self, id: Id, p: Point, side: Side) -> Limit {
+        match self.known_limit(id, p) {
+            Some(Limit::Number(y)) if !y.is_known() => Limit::Unknown,
+            Some(limit) => limit,
+            // Forme indéterminée, ou division par zéro.
+            None => self.numeric_limit(id, p, side),
+        }
+    }
+
+    /// Limite d'après celles des enfants, déjà calculées ; `None` si elles ne
+    /// suffisent pas.
+    fn known_limit(&mut self, id: Id, p: Point) -> Option<Limit> {
         use Limit::{Infinite, Number, Unknown};
         let l = |id: Id| self.limits[id as usize];
         let node = self.exprs.node(id);
         if node.children().into_iter().flatten().any(|c| matches!(l(c), Unknown)) {
-            return Unknown;
+            return Some(Unknown);
         }
-        let known = match node {
+        match node {
             Node::Rat(p, q) => Some(Number(Num::ratio(p, q))),
             Node::Pi => Some(Number(Num::new(core::f64::consts::PI, 1.3e-16))),
+            Node::Constant => Some(Unknown),
             Node::X if p.x.is_infinite() => Some(Infinite(if p.x > 0.0 { 1 } else { -1 })),
             Node::X => Some(Number(p.num())),
             Node::Add(a, b) => match (l(a), l(b)) {
@@ -756,6 +806,15 @@ impl Workspace {
                 (Number(a), _) => Number(a.cos()),
                 _ => Unknown,
             }),
+            Node::Atan(a) => Some(match l(a) {
+                Number(a) => Number(a.atan()),
+                Infinite(s) => Number(Num::new(s as f64 * core::f64::consts::FRAC_PI_2, 1e-16)),
+                Unknown => Unknown,
+            }),
+            Node::Asin(a) => match l(a) {
+                Number(a) => Some(Number(a.asin())),
+                _ => Some(Unknown),
+            },
             Node::Abs(a) => match l(a) {
                 Number(a) => Some(Number(a.abs())),
                 _ => Some(Infinite(1)),
@@ -765,12 +824,6 @@ impl Workspace {
                 Infinite(a) => Some(Number(Num::new(a as f64, 0.0))),
                 _ => None,
             },
-        };
-        match known {
-            Some(Number(y)) if !y.is_known() => Unknown,
-            Some(limit) => limit,
-            // Forme indéterminée, ou division par zéro.
-            None => self.numeric_limit(id, p, side),
         }
     }
 

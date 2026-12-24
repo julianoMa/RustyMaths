@@ -1,7 +1,7 @@
 # Développer RustyMaths
 
 RustyMaths est un portage en Rust de MathLM, réalisé à partir du code C reconstruit
-depuis `mathlm.nwa`. Les poids du modèle sont inchangés. Pour simplement installer
+depuis `mathlm.nwa`. Le modèle a ensuite été réentraîné. Pour simplement installer
 l'application, suivez le [README](../README.md).
 
 ## Compiler
@@ -14,15 +14,19 @@ Il faut Rust et Node.js (`nwlink` est récupéré par `npx`).
 L'application est `target/thumbv7em-none-eabihf/release/rustymaths`. C'est
 directement un fichier `.nwa` : il suffit de le renommer pour le partager.
 
-`discard.ld` retire du fichier le débogage et le bitcode : l'application pèse
-moins de 2,5 Mo.
+Deux réglages gardent l'application légère :
 
-GitHub compile aussi l'application à chaque pull request et à chaque changement de
-`main`. Dans l'onglet `Actions`, ouvrez la dernière exécution de `Compiler` et
-téléchargez `rustymaths.nwa` en bas de la page (il faut être connecté à GitHub).
+- tout est compilé pour la taille, sauf le modèle (le paquet `ia`), compilé pour la
+  vitesse ;
+- `sections.ld` regroupe les fonctions, ce qui évite d'écrire le nom et l'index de
+  chacune dans le fichier, et retire ce que la calculatrice n'utilise pas.
 
-Publier une release lance aussi la compilation, et `rustymaths.nwa` est ajouté aux
-fichiers de la release.
+Publier une release sur GitHub lance les tests et la compilation, puis ajoute
+`rustymaths.nwa` aux fichiers de la release. C'est le seul build automatique.
+
+Pour compiler sans publier, ouvrez `Compiler` dans l'onglet `Actions`, cliquez sur
+`Run workflow` et choisissez la branche. `rustymaths.nwa` se télécharge ensuite en bas
+de la page de l'exécution (il faut être connecté à GitHub).
 
 ## Installer sur la calculatrice
 
@@ -37,20 +41,37 @@ Branchez la calculatrice en USB, puis :
 Le moteur ne dépend pas de la calculatrice. Indiquez la cible de votre machine
 (`rustc -vV`, ligne `host`) :
 
-    cargo test --release --target x86_64-unknown-linux-gnu
+    cargo test --workspace --release --target x86_64-unknown-linux-gnu
+
+Le workflow essaie aussi l'application elle-même sur un processeur émulé : il tape des
+calculs, vérifie qu'elle se ferme avec Retour, et affiche la pile utilisée, la taille du
+fichier et la place prise sur la calculatrice. Pour le refaire avec un `rustymaths.nwa` :
+
+    pip install unicorn
+    npx nwlink@1.0.0 nwa-bin -ts 0x10000000 rustymaths.nwa app.bin
+    python outils/emuler.py app.bin --ecrans
 
 ## Organisation
 
-- `src/model.rs` : le transformer (poids int4/int3, cache KV en int4)
+- `ia/src/model.rs` : le transformer (poids int4/int3, cache KV en int4)
 - `src/tokenizer.rs`, `src/query.rs` : tokens, prompt et décodage
-- `src/math.rs` : exp, sin, cos, puissance et demi-précision
+- `ia/src/math.rs` : exp, sin, cos, puissance et demi-précision
 - `src/study.rs` : tableaux de signe et de variation, zéros et limites
+- `src/study/exact.rs` : réponses calculées sans l'IA
+- `src/study/steps/` : étapes de calcul, tirées du calcul exact et jamais de l'IA
+- `src/study/check.rs` : vérification des réponses de l'IA
 - `src/expr.rs` : lecture, dérivation et évaluation des expressions
+- `src/expr/integral.rs` : primitives des formes courantes
+- `src/expr/formula.rs` : écriture d'une dérivée ou d'une primitive
 - `src/num.rs`, `src/label.rs` : nombres avec marge d'erreur, écriture exacte
 - `src/memory.rs` : mémoire partagée entre le modèle et les tableaux
-- `src/pretty.rs`, `src/input.rs` : écriture mathématique, champ de saisie
+- `src/pretty.rs`, `src/input.rs` : symboles et exposants, champ de saisie
+- `src/layout.rs` : fractions et racines dessinées comme sur papier
+- `src/history.rs` : dernières fonctions étudiées
 - `src/app.rs` : clavier et enchaînement des écrans
-- `src/table_view.rs`, `src/curve_view.rs`, `src/ui.rs` : dessin
+- `src/table_view.rs`, `src/curve_view.rs`, `src/steps_view.rs`, `src/ui.rs` : dessin
+- `ia/` : le modèle, dans son propre paquet
+- `outils/emuler.py` : essai de l'application sans calculatrice
 - `src/eadk.rs` : appels système de la calculatrice
 - `assets/icon.png` : icône en pixel art, 55 x 56
 
@@ -62,6 +83,11 @@ Le moteur ne dépend pas de la calculatrice. Indiquez la cible de votre machine
   signature.
 - Un token hors vocabulaire (`_`, impossible à saisir) est refusé au lieu de lire
   hors des poids.
+- Les poids : le modèle a été réentraîné et réduit de 7 à 4 couches. Il réussit 585 des
+  600 questions du grand test, contre 86 avec les poids d'origine. Voir
+  [entrainement](../entrainement/README.md).
+- Les réponses sont calculées sans le modèle quand c'est possible. Il ne sert que pour le
+  reste, et ses réponses sont vérifiées.
 
-Le modèle se trompe parfois : il donne `exp(x)+x*exp(x)` pour la dérivée de
-`exp(x^2)`. Ces erreurs viennent des poids, donc de l'original.
+Le modèle se trompe parfois, d'où cette vérification. Elle réutilise la mémoire du
+modèle une fois la réponse écrite : l'application n'occupe pas plus de mémoire vive.
