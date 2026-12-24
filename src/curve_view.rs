@@ -1,11 +1,10 @@
 //! Courbe de la fonction étudiée, en plein écran ou sous un tableau de signe.
 use rustymaths::study::{Column, Kind, Mark, Table, Trace, Value, Workspace, Zone};
 
-use crate::eadk::Color;
 use crate::table_view;
-use crate::ui::{self, rect, BACKGROUND, LINE, MUTED, TEXT, WIDTH};
+use crate::ui::{self, rect, Color, BACKGROUND, LINE, MUTED, TEXT, WIDTH};
 
-const GRID: Color = Color::rgb(228, 230, 238);
+const GRID: Color = Color::new((228, 230, 238), (42, 46, 60));
 
 /// Rectangle où dessiner ; `right` et `bottom` sont exclus.
 #[derive(Clone, Copy)]

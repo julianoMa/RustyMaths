@@ -8,6 +8,7 @@ extern crate std;
 pub use ia::model;
 
 pub mod expr;
+pub mod history;
 pub mod input;
 pub mod label;
 pub mod memory;

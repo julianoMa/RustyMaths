@@ -4,12 +4,11 @@ use rustymaths::study::{Column, Kind, Mark, Table, Value, Workspace, Zone, MAX_C
 use rustymaths::text::Text;
 
 use crate::curve_view::{self, Area, Samples, SKETCH};
-use crate::eadk::Color;
 use crate::ui::{
-    self, rect, small, BACKGROUND, LINE as BORDER, MUTED, PANEL, SELECTED, TEXT, WIDTH,
+    self, rect, small, Color, BACKGROUND, LINE as BORDER, MUTED, PANEL, SELECTED, TEXT, WIDTH,
 };
 
-const HATCH: Color = Color::rgb(198, 198, 198);
+const HATCH: Color = Color::new((198, 198, 198), (74, 78, 92));
 
 /// Dimensions d'un caractère en petite police.
 const CHAR: i32 = pretty::SMALL;

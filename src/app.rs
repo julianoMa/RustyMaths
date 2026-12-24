@@ -4,6 +4,7 @@ use core::mem::{discriminant, Discriminant};
 use rustymaths::input::Input;
 use rustymaths::memory::Memory;
 use rustymaths::model::Model;
+use rustymaths::pretty::SMALL;
 use rustymaths::query::{self, Task};
 use rustymaths::study::{Error, Kind, Mark, Verdict};
 use rustymaths::text::Text;
@@ -54,6 +55,8 @@ static TILES: [Tile; 6] = [
 enum Screen {
     /// Saisie de f(x) et grille des questions.
     Home,
+    /// Dernières fonctions, et celle qui est choisie.
+    History(usize),
     /// Saisie du point de la limite ou de l'intervalle d'étude.
     Detail,
     Computing,
@@ -154,9 +157,16 @@ impl<'a> App<'a> {
     // --- Clavier ---
 
     fn handle(&mut self, pressed: Keys) {
+        if pressed.contains(Key::Toolbox) {
+            ui::toggle_theme();
+            // Tout l'écran change de couleur.
+            self.drawn = None;
+            return;
+        }
         let enter = pressed.contains(Key::Exe) || pressed.contains(Key::Ok);
         match self.screen {
             Screen::Home => self.handle_home(pressed, enter),
+            Screen::History(row) => self.handle_history(row, pressed, enter),
             Screen::Detail => {
                 if enter {
                     // Une limite a besoin d'un point.
@@ -199,6 +209,10 @@ impl<'a> App<'a> {
         if !self.choosing {
             if enter || pressed.contains(Key::Down) {
                 self.choosing = !self.expr.is_empty();
+            } else if pressed.contains(Key::Up) {
+                if !self.memory.history.items().is_empty() {
+                    self.screen = Screen::History(0);
+                }
             } else if pressed.contains(Key::Back) {
                 self.expr.clear();
             } else {
@@ -222,6 +236,22 @@ impl<'a> App<'a> {
             self.tile -= self.tile % 2;
         } else if pressed.contains(Key::Right) {
             self.tile |= 1;
+        } else {
+            self.type_in(pressed);
+        }
+    }
+
+    fn handle_history(&mut self, row: usize, pressed: Keys, enter: bool) {
+        let items = self.memory.history.items();
+        if enter {
+            self.expr.set(items[row].as_bytes());
+            self.screen = Screen::Home;
+        } else if pressed.contains(Key::Back) {
+            self.screen = Screen::Home;
+        } else if pressed.contains(Key::Up) {
+            self.screen = Screen::History(row.saturating_sub(1));
+        } else if pressed.contains(Key::Down) {
+            self.screen = Screen::History((row + 1).min(items.len() - 1));
         } else {
             self.type_in(pressed);
         }
@@ -261,6 +291,7 @@ impl<'a> App<'a> {
     // --- Calcul ---
 
     fn compute(&mut self) {
+        self.memory.history.push(self.expr.as_bytes());
         self.screen = Screen::Computing;
         self.draw();
 
@@ -330,6 +361,7 @@ impl<'a> App<'a> {
         let name = TILES[self.tile].name;
         ui::title(match self.screen {
             Screen::Home => "rad",
+            Screen::History(_) => "Historique",
             Screen::Curve(_) => "Courbe",
             _ => name,
         });
@@ -337,6 +369,7 @@ impl<'a> App<'a> {
         let expr = self.expr.as_bytes();
         match &self.screen {
             Screen::Home => self.draw_home(),
+            &Screen::History(row) => self.draw_history(row),
             Screen::Detail => self.draw_detail(),
             Screen::Computing => {
                 ui::formula("f(x)=", expr, 26, ui::WIDTH - 8);
@@ -374,6 +407,11 @@ impl<'a> App<'a> {
 
     fn draw_home(&self) {
         small("f(x) =", 10, 25, MUTED, BACKGROUND);
+        if !self.memory.history.items().is_empty() {
+            let color = if self.choosing { MUTED } else { ui::ACCENT };
+            small_right("historique", ui::WIDTH - 10, 25, color, BACKGROUND);
+            ui::arrow(ui::WIDTH - 88, 36, ui::WIDTH - 88, 27, 5, color);
+        }
         ui::field(&self.expr, 42, !self.choosing);
         small("Que veux-tu savoir ?", 10, 84, MUTED, BACKGROUND);
         for (i, tile) in TILES.iter().enumerate() {
@@ -396,10 +434,24 @@ impl<'a> App<'a> {
         if self.choosing {
             ui::help("EXE : ouvrir", "", "Retour : modifier f(x)");
         } else if self.can_quit() {
-            ui::help("", "", "Retour : quitter");
+            let theme = if ui::is_dark() { "clair" } else { "sombre" };
+            ui::help("Outils : thème", "", "Retour : quitter");
+            small(theme, 8 + 15 * SMALL, ui::BOTTOM + 3, MUTED, PANEL);
         } else {
             ui::help("EXE : choisir", "", "Retour : effacer");
         }
+    }
+
+    fn draw_history(&self, selected: usize) {
+        const ROW: i32 = 25;
+        for (i, item) in self.memory.history.items().iter().enumerate() {
+            let y = ui::TOP + 1 + i as i32 * ROW;
+            let bg = if i == selected { SELECTED } else { BACKGROUND };
+            rect(0, y, ui::WIDTH, ROW, bg);
+            rect(0, y, if i == selected { 4 } else { 0 }, ROW, ui::ACCENT);
+            ui::math(item.as_bytes(), 12, y + 5, false, TEXT, bg);
+        }
+        ui::help("EXE : reprendre", "", "Retour : fermer");
     }
 
     fn draw_detail(&self) {

@@ -5,6 +5,7 @@
 use core::mem::{ManuallyDrop, MaybeUninit};
 use core::ptr::addr_of_mut;
 
+use crate::history::History;
 use crate::model::State;
 use crate::study::Workspace;
 
@@ -18,11 +19,16 @@ pub struct Memory {
     slot: Slot,
     /// `slot` contient un `Workspace` initialisé, et non un `State`.
     holds_workspace: bool,
+    pub history: History,
 }
 
 impl Memory {
     pub const fn new() -> Self {
-        Self { slot: Slot { state: ManuallyDrop::new(State::new()) }, holds_workspace: false }
+        Self {
+            slot: Slot { state: ManuallyDrop::new(State::new()) },
+            holds_workspace: false,
+            history: History::new(),
+        }
     }
 
     /// Mémoire du modèle ; efface l'étude en cours.

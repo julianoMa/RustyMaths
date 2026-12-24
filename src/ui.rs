@@ -1,27 +1,65 @@
 //! Couleurs et éléments communs à tous les écrans.
 use core::ffi::CStr;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use rustymaths::input::Input;
 use rustymaths::pretty::{self, pieces, Piece, Style, LARGE, SMALL};
 
-use crate::eadk::{draw_text, fill_rect, Color, SCREEN_HEIGHT, SCREEN_WIDTH};
+use crate::eadk::{self, draw_text, fill_rect, SCREEN_HEIGHT, SCREEN_WIDTH};
 
-pub const BACKGROUND: Color = Color::rgb(255, 255, 255);
-pub const PANEL: Color = Color::rgb(243, 244, 248);
-pub const LINE: Color = Color::rgb(205, 209, 220);
-pub const TEXT: Color = Color::rgb(20, 22, 30);
-pub const MUTED: Color = Color::rgb(92, 98, 115);
+/// Teintes en thème clair et en thème sombre.
+#[derive(Clone, Copy)]
+pub struct Color {
+    light: eadk::Color,
+    dark: eadk::Color,
+}
+
+type Rgb = (u16, u16, u16);
+
+impl Color {
+    pub const fn new(light: Rgb, dark: Rgb) -> Self {
+        Self {
+            light: eadk::Color::rgb(light.0, light.1, light.2),
+            dark: eadk::Color::rgb(dark.0, dark.1, dark.2),
+        }
+    }
+
+    fn get(self) -> eadk::Color {
+        if is_dark() {
+            self.dark
+        } else {
+            self.light
+        }
+    }
+}
+
+static DARK: AtomicBool = AtomicBool::new(false);
+
+pub fn is_dark() -> bool {
+    DARK.load(Ordering::Relaxed)
+}
+
+/// Change de thème ; il faut ensuite redessiner l'écran.
+pub fn toggle_theme() {
+    DARK.store(!is_dark(), Ordering::Relaxed);
+}
+
+pub const BACKGROUND: Color = Color::new((255, 255, 255), (20, 22, 30));
+pub const PANEL: Color = Color::new((243, 244, 248), (34, 38, 50));
+pub const LINE: Color = Color::new((205, 209, 220), (70, 76, 96));
+pub const TEXT: Color = Color::new((20, 22, 30), (236, 238, 244));
+pub const MUTED: Color = Color::new((92, 98, 115), (160, 167, 186));
 /// Élément choisi.
-pub const SELECTED: Color = Color::rgb(255, 225, 205);
-pub const ACCENT: Color = Color::rgb(176, 58, 16);
+pub const SELECTED: Color = Color::new((255, 225, 205), (88, 52, 32));
+pub const ACCENT: Color = Color::new((176, 58, 16), (255, 150, 95));
 /// Ce qui monte ou est positif, puis ce qui descend ou est négatif.
-pub const UP: Color = Color::rgb(20, 92, 190);
-pub const UP_TINT: Color = Color::rgb(226, 238, 253);
-pub const DOWN: Color = Color::rgb(176, 58, 16);
-pub const DOWN_TINT: Color = Color::rgb(253, 232, 222);
-const BAR: Color = Color::rgb(27, 34, 56);
-const BAR_TEXT: Color = Color::rgb(255, 255, 255);
-const BAR_ACCENT: Color = Color::rgb(255, 178, 130);
+pub const UP: Color = Color::new((20, 92, 190), (120, 176, 255));
+pub const UP_TINT: Color = Color::new((226, 238, 253), (28, 44, 76));
+pub const DOWN: Color = ACCENT;
+pub const DOWN_TINT: Color = Color::new((253, 232, 222), (70, 40, 30));
+const BAR: Color = Color::new((27, 34, 56), (44, 52, 82));
+const BAR_TEXT: Color = Color::new((255, 255, 255), (255, 255, 255));
+const BAR_ACCENT: Color = Color::new((255, 178, 130), (255, 178, 130));
 
 pub const WIDTH: i32 = SCREEN_WIDTH as i32;
 pub const HEIGHT: i32 = SCREEN_HEIGHT as i32;
@@ -34,7 +72,7 @@ pub fn rect(x: i32, y: i32, width: i32, height: i32, color: Color) {
     let (right, bottom) = ((x + width).min(WIDTH), (y + height).min(HEIGHT));
     if left < right && top < bottom {
         let size = ((right - left) as u16, (bottom - top) as u16);
-        fill_rect(left as u16, top as u16, size.0, size.1, color);
+        fill_rect(left as u16, top as u16, size.0, size.1, color.get());
     }
 }
 
@@ -63,6 +101,7 @@ pub fn text(text: &str, x: i32, y: i32, large: bool, fg: Color, bg: Color) -> i3
         // La police n'a pas de lettres accentuées, mais des accents à combiner.
         let (base, accent) = match c {
             'à' => ('a', '\u{300}'),
+            'è' => ('e', '\u{300}'),
             'é' => ('e', '\u{301}'),
             'É' => ('E', '\u{301}'),
             _ => (c, '\0'),
@@ -75,7 +114,7 @@ pub fn text(text: &str, x: i32, y: i32, large: bool, fg: Color, bg: Color) -> i3
     }
     if x >= 0 && y >= 0 && len > 0 {
         if let Ok(line) = CStr::from_bytes_until_nul(&buffer) {
-            draw_text(line, x as u16, y as u16, large, fg, bg);
+            draw_text(line, x as u16, y as u16, large, fg.get(), bg.get());
         }
     }
     end

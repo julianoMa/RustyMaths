@@ -34,6 +34,12 @@ impl<const N: usize> Input<N> {
         *self = Self::default();
     }
 
+    /// Remplace tout par `s`, curseur à la fin.
+    pub fn set(&mut self, s: &[u8]) {
+        self.clear();
+        self.insert(s);
+    }
+
     /// Insère `s` en entier au curseur, ou rien s'il manque de la place.
     pub fn insert(&mut self, s: &[u8]) {
         let old = self.text;
