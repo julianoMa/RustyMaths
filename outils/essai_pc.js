@@ -24,7 +24,7 @@ const [page_pc, dossier] = process.argv.slice(2);
 
   let numero = 0, avant = "";
   const ecran = async (nom) => {
-    const image = await page.evaluate(() => canvas.toDataURL());
+    const image = await page.evaluate(() => image.toDataURL());
     if (image === avant) erreurs.push(`l'écran n'a pas changé : ${nom}`);
     avant = image;
     numero += 1;
@@ -35,7 +35,8 @@ const [page_pc, dossier] = process.argv.slice(2);
     for (const nom of noms) await page.keyboard.press(nom);
   };
   const retour = (fois) => touches(...Array(fois).fill("Escape"));
-  const clic = (nom) => page.locator("#clavier button").filter({ hasText: nom }).first().click();
+  // Par numéro de touche (voir src/eadk.rs).
+  const clic = (touche) => page.click(`[data-touche="${touche}"]`);
 
   await page.keyboard.type("x^3-3x+1");
   await ecran("saisie");
@@ -57,19 +58,21 @@ const [page_pc, dossier] = process.argv.slice(2);
   await ecran("zoom");
 
   // Une primitive confiée à l'IA, à la souris. Home relance l'application.
-  await clic("Home");
+  const [HOME, X, TAN, FERMANTE, EXE] = [6, 14, 26, 34, 52];
+  await clic(HOME);
   await page.waitForFunction(() => app);
-  for (const nom of [/^x/, /^tan/, /^x/, /^\)/, /^EXE/, /^→/]) await clic(nom);
+  for (const touche of [X, TAN, X, FERMANTE, EXE]) await clic(touche);
+  await touches("ArrowRight");
   await ecran("souris");
   const debut = Date.now();
-  await clic(/^EXE/);
+  await clic(EXE);
   console.log(`Réponse de l'IA : ${Date.now() - debut} ms`);
   await ecran("ia");
   await touches("b");
   await ecran("sombre");
 
   // Clavier français : l'accent circonflexe attend la touche suivante.
-  await clic("Home");
+  await clic(HOME);
   await page.waitForFunction(() => app);
   await page.evaluate(() => {
     const appui = (key, code, shiftKey = false) => {
@@ -91,8 +94,24 @@ const [page_pc, dossier] = process.argv.slice(2);
   });
   await ecran("azerty");
 
-  await page.setViewportSize({ width: 420, height: 900 });
-  await page.screenshot({ path: path.join(dossier, "page-etroite.png") });
+  // Ce que l'application a sauvegardé ne doit pas l'empêcher de se rouvrir.
+  await page.reload();
+  await page.waitForFunction(() => app);
+
+  // Sur téléphone, avec les doigts ; rien ne doit dépasser sur le côté.
+  const telephone = await chrome.newPage({
+    viewport: { width: 390, height: 664 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true,
+  });
+  telephone.on("pageerror", (e) => erreurs.push(e.message));
+  await telephone.goto(pathToFileURL(path.resolve(page_pc)).href);
+  await telephone.waitForFunction(() => app);
+  const vide = await telephone.evaluate(() => image.toDataURL());
+  await telephone.tap(`[data-touche="${X}"]`);
+  if (vide === (await telephone.evaluate(() => image.toDataURL()))) erreurs.push("toucher sans effet");
+  if (await telephone.evaluate(() => document.documentElement.scrollWidth > innerWidth)) {
+    erreurs.push("la page dépasse sur téléphone");
+  }
+  await telephone.screenshot({ path: path.join(dossier, "page-telephone.png") });
   await chrome.close();
   if (erreurs.length) {
     console.error(erreurs.join("\n"));

@@ -13,6 +13,8 @@
 
 [![Télécharger rustymaths.nwa](https://img.shields.io/badge/T%C3%A9l%C3%A9charger-rustymaths.nwa-B7410E?style=for-the-badge)](#1-télécharger-lapplication)
 
+**[Essaie-la dans ton navigateur](https://julianoma.github.io/RustyMaths/)**, sur ordinateur ou sur téléphone.
+
 </div>
 
 Tape une fonction, choisis une question, et RustyMaths te donne :

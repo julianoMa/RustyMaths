@@ -112,3 +112,37 @@ jobs:
           path: rustymaths-pc.html
           archive: false
           if-no-files-found: error
+      - name: Préparer le site
+        run: mkdir site && cp rustymaths-pc.html site/index.html
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+          retention-days: 30
+
+  # Le même fichier, sur https://julianoma.github.io/RustyMaths/
+  site:
+    name: Mise en ligne
+    needs: [tests, application, pc]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    # Pas `github-pages`, que GitHub réserve d'office à la branche par défaut.
+    environment:
+      name: site
+      url: ${{ steps.publier.outputs.page_url }}
+    steps:
+      - name: GitHub Pages est-il activé ?
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          active=$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_pages)
+          echo "active=$active" >> "$GITHUB_OUTPUT"
+          if [ "$active" != true ]; then
+            echo "::warning::Site non publié : dans Settings > Pages, choisir « GitHub Actions », puis relancer ce job."
+          fi
+      - id: publier
+        if: steps.pages.outputs.active == 'true'
+        uses: actions/deploy-pages@v4

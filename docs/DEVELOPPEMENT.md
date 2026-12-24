@@ -39,13 +39,20 @@ Branchez la calculatrice en USB, puis :
 ## Tester sur ordinateur
 
 `rustymaths-pc.html` est l'application elle-même, dans une page web : ouvrez le fichier
-dans un navigateur et tapez au clavier. Il se télécharge en bas de la page de
+dans un navigateur, puis tapez au clavier ou cliquez sur les touches. Il se télécharge en bas de la page de
 l'exécution, comme `rustymaths.nwa`. La vitesse et la mémoire ne sont pas celles de la
 calculatrice. Pour le refaire :
 
     rustup target add wasm32-unknown-unknown
     cargo build --release --target wasm32-unknown-unknown
     python outils/page_pc.py target/wasm32-unknown-unknown/release/rustymaths.wasm rustymaths-pc.html
+
+Le workflow met aussi cette page en ligne, sur <https://julianoma.github.io/RustyMaths/>, à
+chaque exécution réussie. Il faut l'avoir permis une fois, dans `Settings` > `Pages` :
+choisir `GitHub Actions` comme source.
+
+La calculatrice est redessinée dans `pc/page.html`. Les conditions de NumWorks interdisent
+de reprendre et de republier leur simulateur : n'y copiez ni image, ni code, ni logo.
 
 Le moteur ne dépend pas de la calculatrice. Indiquez la cible de votre machine
 (`rustc -vV`, ligne `host`) :
