@@ -160,6 +160,36 @@ fn erreurs() {
     }
 }
 
+/// Chaque faute est montrée au bon endroit.
+#[test]
+fn fautes_de_saisie() {
+    let mut slot = Box::new(MaybeUninit::uninit());
+    let work = Workspace::init(&mut slot);
+    assert_eq!(work.mistake(b"x+1"), None);
+    assert_eq!(work.mistake(b"x+*2").unwrap().at, 2);
+    for (text, at) in [
+        ("", None),
+        ("0,5", None),
+        ("-oo,exp(1)", None),
+        ("-pi,oo", None),
+        ("3", Some(1)),
+        ("0,", Some(2)),
+        ("3,1", Some(1)),
+        ("0,x", Some(2)),
+        ("0,2+x", Some(4)),
+        ("0,2+", Some(4)),
+        ("0,1,2", Some(3)),
+        ("ln(0),1", Some(0)),
+    ] {
+        assert_eq!(work.interval_mistake(text.as_bytes()).map(|m| m.at), at, "{text}");
+    }
+    for (text, at) in
+        [("0+", None), ("-oo", None), ("pi/2-", None), ("x", Some(0)), ("1/", Some(2))]
+    {
+        assert_eq!(work.point_mistake(text.as_bytes()).map(|m| m.at), at, "{text}");
+    }
+}
+
 /// Le modèle et l'étude se partagent la mémoire : passer de l'un à l'autre ne
 /// change pas les réponses.
 #[test]
@@ -176,7 +206,7 @@ fn memoire_partagee() {
         memory.new_workspace().study(Kind::Sign, b"x-1", b"").unwrap();
         assert_eq!(memory.workspace().unwrap().table().columns().len(), 3);
         let mut out = Text::<80>::new();
-        ask(&model, memory.state(), Task::Derive, b"x^3 +2*x", b"", &mut out);
+        assert!(ask(&model, memory.state(), Task::Derive, b"x^3 +2*x", b"", &mut out, || false));
         assert_eq!(out.as_str(), "3*x^2+2");
     }
 }

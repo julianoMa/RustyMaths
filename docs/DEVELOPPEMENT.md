@@ -38,6 +38,23 @@ Branchez la calculatrice en USB, puis :
 
 ## Tester sur ordinateur
 
+`rustymaths-pc.html` est l'application elle-même, dans une page web : ouvrez le fichier
+dans un navigateur, puis tapez au clavier ou cliquez sur les touches. Il se télécharge en bas de la page de
+l'exécution, comme `rustymaths.nwa`. La vitesse et la mémoire ne sont pas celles de la
+calculatrice, et `Retour` n'y arrête pas un calcul, qui dure bien moins d'une seconde. Pour
+la refaire :
+
+    rustup target add wasm32-unknown-unknown
+    cargo build --release --target wasm32-unknown-unknown
+    python outils/page_pc.py target/wasm32-unknown-unknown/release/rustymaths.wasm rustymaths-pc.html
+
+Le workflow met aussi cette page en ligne, sur <https://julianoma.github.io/RustyMaths/>, à
+chaque exécution réussie. Il faut l'avoir permis une fois, dans `Settings` > `Pages` :
+choisir `GitHub Actions` comme source.
+
+La calculatrice est redessinée dans `pc/page.html`. Les conditions de NumWorks interdisent
+de reprendre et de republier leur simulateur : n'y copiez ni image, ni code, ni logo.
+
 Le moteur ne dépend pas de la calculatrice. Indiquez la cible de votre machine
 (`rustc -vV`, ligne `host`) :
 
@@ -59,20 +76,32 @@ fichier et la place prise sur la calculatrice. Pour le refaire avec un `rustymat
 - `src/study.rs` : tableaux de signe et de variation, zéros et limites
 - `src/study/exact.rs` : réponses calculées sans l'IA
 - `src/study/steps/` : étapes de calcul, tirées du calcul exact et jamais de l'IA
+- `src/study/steps/inequality.rs` : inéquations, d'après le tableau de signe
+- `src/study/steps/tangent.rs` : tangente en un point
+- `src/study/steps/complex.rs` : calculs avec i, formes et racines complexes
+- `src/study/integral.rs` : valeur approchée d'une intégrale
+- `src/study/mistake.rs` : fautes de saisie, et où elles sont
 - `src/study/check.rs` : vérification des réponses de l'IA
 - `src/expr.rs` : lecture, dérivation et évaluation des expressions
 - `src/expr/integral.rs` : primitives des formes courantes
+- `src/expr/impossible.rs` : fonctions sans primitive usuelle, d'après des théorèmes
 - `src/expr/formula.rs` : écriture d'une dérivée ou d'une primitive
 - `src/num.rs`, `src/label.rs` : nombres avec marge d'erreur, écriture exacte
 - `src/memory.rs` : mémoire partagée entre le modèle et les tableaux
 - `src/pretty.rs`, `src/input.rs` : symboles et exposants, champ de saisie
-- `src/layout.rs` : fractions et racines dessinées comme sur papier
+- `src/layout.rs` : fractions et racines dessinées comme sur papier, même pendant la saisie
 - `src/history.rs` : dernières fonctions étudiées
+- `src/save.rs` : thème et historique gardés à côté des scripts Python
 - `src/app.rs` : clavier et enchaînement des écrans
 - `src/table_view.rs`, `src/curve_view.rs`, `src/steps_view.rs`, `src/ui.rs` : dessin
+- `src/loading_view.rs` : écran de lancement ; son crabe est recopié de `assets/icon.png`
 - `ia/` : le modèle, dans son propre paquet
 - `outils/emuler.py` : essai de l'application sans calculatrice
 - `src/eadk.rs` : appels système de la calculatrice
+- `src/pc.rs`, `pc/page.html` : les mêmes appels pour la version PC, et sa page
+- `outils/page_pc.py` : réunit la version PC en un seul fichier
+- `outils/essai_pc.js` : essai de la version PC dans Chrome
+- `outils/police.py` : dessine `pc/police.bin`, tirée de Source Code Pro (licence OFL)
 - `assets/icon.png` : icône en pixel art, 55 x 56
 
 ## Différences avec le C

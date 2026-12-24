@@ -1,16 +1,18 @@
 //! Écriture mathématique d'une expression saisie en ASCII : exposants surélevés,
-//! `π`, `∞`, `√`, et produits sans `*`.
+//! `π`, `∞`, `√`, produits sans `*` et virgule décimale.
 //!
 //! Le texte n'est pas modifié : on le découpe en morceaux à dessiner.
 
 use crate::layout::{self, Look};
 
 /// Texte ASCII et symbole affiché.
-static SYMBOLS: [(&[u8], &str); 16] = [
+static SYMBOLS: [(&[u8], &str); 18] = [
     // Dans les étapes de calcul seulement.
     (b"int(", "∫("),
     (b"delta", "Δ"),
     (b"->", "→"),
+    (b"<=", "≤"),
+    (b">=", "≥"),
     (b"arctan(", "arctan("),
     (b"arcsin(", "arcsin("),
     (b"sqrt(", "√("),
@@ -87,8 +89,8 @@ pub fn pieces(text: &[u8], style: Style) -> Pieces<'_> {
 }
 
 /// Morceaux d'un texte déjà en exposant.
-pub fn raised(text: &[u8]) -> Pieces<'_> {
-    Pieces { text, at: 0, style: Style::Read, exponent: Exponent::Group(1, false) }
+pub fn raised(text: &[u8], style: Style) -> Pieces<'_> {
+    Pieces { text, at: 0, style, exponent: Exponent::Group(1, false) }
 }
 
 /// Peut-on lire `3x` pour `3*x` ? Pas dans `1/3*x`, qui changerait de sens.
@@ -164,6 +166,7 @@ impl<'a> Iterator for Pieces<'a> {
                 b'*' if reading => "·",
                 b'*' => "×",
                 b',' if reading => " ; ",
+                b'.' if reading => ",",
                 _ => match symbol(&self.text[at..]) {
                     Some(symbol) => symbol,
                     None => core::str::from_utf8(&self.text[at..at + len]).unwrap_or("?"),
@@ -191,7 +194,7 @@ pub fn length(text: &str) -> i32 {
 
 /// Largeur d'une expression écrite sur une ligne.
 pub fn width(text: &[u8], large: bool) -> i32 {
-    layout::measure(text, Look { large, flat: true }).width
+    layout::measure(text, Look::new(large, true)).width
 }
 
 #[cfg(test)]
@@ -232,6 +235,7 @@ mod tests {
             ("2*(x+1)*exp(x)", "2(x+1)·exp(x)"),
             ("sqrt(2)*pi,-oo", "√(2)·π ; -∞"),
             ("10^2*x", "10{2}·x"),
+            ("1.5,2.25", "1,5 ; 2,25"),
         ] {
             assert_eq!(show(text, Style::Read), expected, "{text}");
         }

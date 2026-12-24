@@ -33,7 +33,7 @@ const ZONE: i32 = 26;
 const DETAIL_TOP: i32 = 171;
 
 type Label = Text<24>;
-const LOOK: Look = Look { large: false, flat: false };
+const LOOK: Look = Look::new(false, false);
 
 /// Les valeurs sont centrées sur leur axe, les fractions comprises.
 fn label(text: &Label, x: i32, axis: i32, bg: Color) {
@@ -69,8 +69,8 @@ fn short(value: &Value) -> Label {
     out
 }
 
-/// Valeur complète : forme exacte et arrondi.
-fn push_long(value: &Value, out: &mut Text<64>) {
+/// Forme exacte et arrondi, avec moins de décimales si `brief`.
+fn push_long(value: &Value, brief: bool, out: &mut Text<64>) {
     let Value::Number(label) = value else {
         out.push(short(value).as_bytes());
         return;
@@ -84,7 +84,7 @@ fn push_long(value: &Value, out: &mut Text<64>) {
         }
         out.push(b" ~ ");
     }
-    out.push(label.long.as_bytes());
+    out.push(if brief { label.brief() } else { label.long.as_bytes() });
 }
 
 /// Une colonne et la place qu'elle prend de part et d'autre de son axe.
@@ -269,6 +269,18 @@ impl Layout {
     }
 }
 
+/// `text` tel quel, ou avec d au lieu de f pour la différence d'une inéquation.
+pub fn named(table: &Table, text: &str) -> Text<32> {
+    let mut out = Text::new();
+    let bytes = text.as_bytes();
+    for (i, &c) in bytes.iter().enumerate() {
+        let alone = (i == 0 || bytes[i - 1] == b' ')
+            && matches!(bytes.get(i + 1), None | Some(b'(' | b' ' | b'\''));
+        out.push(&[if table.difference && c == b'f' && alone { b'd' } else { c }]);
+    }
+    out
+}
+
 /// Expression, tableau et détail de la colonne `selected`.
 pub fn draw(work: &mut Workspace, expr: &[u8], interval: &[u8], selected: usize) {
     let layout = Layout::new(work.table(), selected);
@@ -297,6 +309,8 @@ pub fn draw(work: &mut Workspace, expr: &[u8], interval: &[u8], selected: usize)
     rect(NAMES - 1, TOP, 1, TABLE_BOTTOM - TOP, BORDER);
     let [sign, value] = if variation { ["f'(x)", "f(x)"] } else { ["f(x)", "tracé"] };
     for (name, y) in [("x", TOP + 7), (sign, SIGN_TOP + 3), (value, VALUE_TOP + 29)] {
+        let name = named(table, name);
+        let name = name.as_str();
         small(name, 25 - ui::small_width(name) / 2, y, MUTED, BACKGROUND);
     }
 
@@ -316,7 +330,7 @@ pub fn draw(work: &mut Workspace, expr: &[u8], interval: &[u8], selected: usize)
     if !variation {
         draw_sketch(work, &layout, selected);
     }
-    draw_detail(work.table(), selected);
+    draw_detail(work.table(), selected, false);
 }
 
 /// Expression, et intervalle d'étude s'il est borné.
@@ -334,7 +348,16 @@ fn draw_heading(table: &Table, expr: &[u8], interval: &[u8], more: bool) {
         small("]", end, 26, MUTED, BACKGROUND);
         right = x - CHAR;
     }
-    ui::formula("f(x)=", expr, ui::TOP, TOP, right);
+    draw_function(table, expr, right);
+}
+
+/// La fonction étudiée, au-dessus du tableau ou de la courbe.
+pub fn draw_function(table: &Table, expr: &[u8], right: i32) {
+    if table.difference {
+        small("d(x) = f(x) - 2nd membre", 8, 26, TEXT, BACKGROUND);
+    } else {
+        ui::formula("f(x)=", expr, ui::TOP, TOP, right);
+    }
 }
 
 /// Fond d'une zone : bleu ou rouille selon le signe, hachures hors du domaine.
@@ -479,25 +502,32 @@ fn describe(table: &Table, i: usize) -> &'static str {
     }
 }
 
-/// Nature et valeurs complètes de la colonne choisie.
-pub fn draw_detail(table: &Table, selected: usize) {
+/// Nature et valeurs de la colonne choisie, complètes ou avec moins de décimales.
+pub fn draw_detail(table: &Table, selected: usize, brief: bool) {
     let column = &table.columns()[selected];
     rect(0, DETAIL_TOP, WIDTH, ui::BOTTOM - DETAIL_TOP, BACKGROUND);
     rect(4, DETAIL_TOP, WIDTH - 8, 50, PANEL);
-    let end = small(describe(table, selected), 10, DETAIL_TOP + 2, ui::ACCENT, PANEL);
+    let end = small(
+        named(table, describe(table, selected)).as_str(),
+        10,
+        DETAIL_TOP + 2,
+        ui::ACCENT,
+        PANEL,
+    );
     let mut y = DETAIL_TOP + 2;
     let mut line = |name: &str, value: &Value, mut x: i32| {
         if x == 10 {
             y += 16;
         }
         let mut out = Text::<64>::new();
-        push_long(value, &mut out);
+        push_long(value, brief, &mut out);
         // « x = 2 », « x = π ≈ 3.141593 » ou « x ≈ 1.336553 ».
         let mut parts = out.as_bytes().split(|&c| c == b'~');
         let exact = parts.next().unwrap_or(b"");
         let rounded = parts.next();
         let bare = exact.is_empty() && rounded.is_some();
-        x = small(if bare { name.trim_end_matches(" = ") } else { name }, x, y, TEXT, PANEL);
+        let name = named(table, if bare { name.trim_end_matches(" = ") } else { name });
+        x = small(name.as_str(), x, y, TEXT, PANEL);
         x = ui::math(exact, x, y, false, TEXT, PANEL);
         if let Some(rounded) = rounded {
             x = small(" ≈ ", x, y, TEXT, PANEL);

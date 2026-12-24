@@ -29,7 +29,15 @@ fn memes_reponses_que_l_entrainement() {
     ] {
         let mut out = Text::<80>::new();
         let spaced = space_operators(expr.as_bytes());
-        ask(&model, &mut state, task, spaced.as_bytes(), point.as_bytes(), &mut out);
+        assert!(ask(
+            &model,
+            &mut state,
+            task,
+            spaced.as_bytes(),
+            point.as_bytes(),
+            &mut out,
+            || false
+        ));
         assert_eq!(out.as_str(), expected, "{expr}");
     }
 }

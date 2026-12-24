@@ -1,6 +1,8 @@
 //! Accès à la calculatrice (EADK, l'interface des applications NumWorks).
 use core::ffi::{c_char, CStr};
 
+use rustymaths::save;
+
 pub const SCREEN_WIDTH: u16 = 320;
 pub const SCREEN_HEIGHT: u16 = 240;
 
@@ -41,6 +43,7 @@ pub enum Key {
     Ok = 4,
     Back = 5,
     Home = 6,
+    Shift = 12,
     Xnt = 14,
     Var = 15,
     Toolbox = 16,
@@ -48,6 +51,7 @@ pub enum Key {
     Exp = 18,
     Ln = 19,
     Log = 20,
+    Imaginary = 21,
     Comma = 22,
     Power = 23,
     Sine = 24,
@@ -111,6 +115,11 @@ impl Keys {
     }
 }
 
+/// Retour est-elle enfoncée ? Regardé pendant les calculs, pour les arrêter.
+pub fn wants_stop() -> bool {
+    Keys::scan().contains(Key::Back)
+}
+
 pub fn fill_rect(x: u16, y: u16, width: u16, height: u16, color: Color) {
     // SAFETY: structures passées par valeur, au format attendu par eadk.h.
     unsafe { eadk_display_push_rect_uniform(Rect { x, y, width, height }, color) }
@@ -131,6 +140,58 @@ pub fn wait_for_vblank() {
 pub fn sleep_ms(ms: u32) {
     // SAFETY: appel système sans contrainte sur l'argument.
     unsafe { eadk_timing_msleep(ms) }
+}
+
+/// Les octets gardés après la fermeture, si la calculatrice le permet.
+#[cfg(target_arch = "wasm32")]
+pub fn saved_data() -> Option<&'static mut [u8; save::SIZE]> {
+    Some(crate::pc::saved_data())
+}
+
+/// Les octets gardés après la fermeture, si la calculatrice le permet. Il n'y a pas
+/// d'appel système pour cela : on cherche la zone des scripts Python d'après les en-têtes
+/// du système, décrits sur https://yaya-cout.github.io/Nwagyu/. Au moindre doute, `None`.
+#[cfg(target_os = "none")]
+#[inline(never)]
+pub fn saved_data() -> Option<&'static mut [u8; save::SIZE]> {
+    /// Début de la mémoire vive, et des deux emplacements possibles du système.
+    const N0110: (usize, [usize; 2]) = (0x2000_0000, [0x9001_0000, 0x9041_0000]);
+    const N0120: (usize, [usize; 2]) = (0x2400_0000, [0x9002_0000, 0x9042_0000]);
+    const USERLAND: u32 = 0xDEC0_EDFE;
+    const SLOT: u32 = 0xEFEE_DBBA;
+    const STORAGE: u32 = 0xEE0B_DDBA;
+    /// La zone fait 42 Ko, et 60 sur d'anciennes versions.
+    const SIZES: core::ops::RangeInclusive<usize> = 1024..=65536;
+
+    // SAFETY: lue seulement à des adresses qui existent sur le modèle reconnu.
+    let word = |address: usize| unsafe { (address as *const u32).read_volatile() };
+    // Lire la mémoire vive de l'autre modèle ferait planter : on le reconnaît d'abord à
+    // sa mémoire flash, à la même place sur tous.
+    let known = |model: &(usize, [usize; 2])| model.1.iter().any(|&at| word(at) == USERLAND);
+    let (ram, slots) = match (known(&N0110), known(&N0120)) {
+        (true, false) => N0110,
+        (false, true) => N0120,
+        _ => return None,
+    };
+    if word(ram) != SLOT || word(ram + 12) != SLOT {
+        return None;
+    }
+    // Le système en marche.
+    let userland = word(ram + 8) as usize;
+    if !slots.contains(&userland) || word(userland) != USERLAND {
+        return None;
+    }
+    let (start, size) = (word(userland + 12) as usize, word(userland + 16) as usize);
+    let inside = (ram..ram + 0x10_0000).contains(&start);
+    if !inside || start % 4 != 0 || size % 4 != 0 || !SIZES.contains(&size) {
+        return None;
+    }
+    if word(start) != STORAGE || word(start + 4 + size) != STORAGE {
+        return None;
+    }
+    // SAFETY: cette zone appartient au système, qui attend la fin de l'application. Elle
+    // est hors de notre mémoire, et chaque référence est lâchée avant l'appel suivant.
+    save::find(unsafe { core::slice::from_raw_parts_mut((start + 4) as *mut u8, size) })
 }
 
 extern "C" {

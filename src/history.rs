@@ -3,7 +3,7 @@ use crate::text::Text;
 
 pub const CAPACITY: usize = 7;
 
-/// Perdu à la fermeture : une application n'a pas où écrire sur la calculatrice.
+/// Gardé après la fermeture quand la calculatrice le permet (voir `save`).
 pub struct History {
     items: [Text<64>; CAPACITY],
     len: usize,

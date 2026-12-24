@@ -26,6 +26,15 @@ const NORM_EPS: f32 = 1e-6;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidWeights;
 
+/// Pourquoi il n'y a pas de réponse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Failure {
+    /// La question est trop longue ou invalide, ou la réponse ne tient pas dans `out`.
+    TooLong,
+    /// Arrêtée à la demande de l'appelant.
+    Stopped,
+}
+
 /// Avance dans le fichier de poids en vérifiant les longueurs.
 struct Reader<'a>(&'a [u8]);
 
@@ -282,15 +291,20 @@ impl<'a> Model<'a> {
         r.0.is_empty().then_some(model).ok_or(InvalidWeights)
     }
 
-    /// Génération gloutonne. Renvoie le nombre de tokens écrits dans `out`, ou
-    /// `None` si le prompt est trop long ou invalide, ou si la réponse n'est pas
-    /// terminée quand `out` est plein.
-    pub fn generate(&self, state: &mut State, prompt: &[u8], out: &mut [u8]) -> Option<usize> {
+    /// Génération gloutonne. Renvoie le nombre de tokens écrits dans `out`. `stop` est
+    /// appelée souvent, et arrête tout dès qu'elle est vraie.
+    pub fn generate(
+        &self,
+        state: &mut State,
+        prompt: &[u8],
+        out: &mut [u8],
+        stop: fn() -> bool,
+    ) -> Result<usize, Failure> {
         if prompt.len() > MAX_PROMPT || prompt.iter().any(|&t| t as usize >= VOCAB_SIZE) {
-            return None;
+            return Err(Failure::TooLong);
         }
         for (i, &token) in prompt.iter().enumerate() {
-            self.forward(state, token, Position { index: i, slot: i, n_valid: i + 1 });
+            self.forward(state, token, Position { index: i, slot: i, n_valid: i + 1 }, stop)?;
         }
 
         // Le prompt reste en cache, le reste sert de fenêtre glissante.
@@ -298,18 +312,25 @@ impl<'a> Model<'a> {
         for (i, o) in out.iter_mut().enumerate() {
             let token = self.most_likely(&state.x);
             if token == EOS || token == OUTPUT_END {
-                return Some(i);
+                return Ok(i);
             }
             *o = token;
             let index = prompt.len() + i;
             let slot = prompt.len() + i % window;
-            self.forward(state, token, Position { index, slot, n_valid: KV_LEN.min(index + 1) });
+            let n_valid = KV_LEN.min(index + 1);
+            self.forward(state, token, Position { index, slot, n_valid }, stop)?;
         }
-        None
+        Err(Failure::TooLong)
     }
 
     /// Passe un token dans le réseau ; le résultat reste dans `state.x`.
-    fn forward(&self, state: &mut State, token: u8, pos: Position) {
+    fn forward(
+        &self,
+        state: &mut State,
+        token: u8,
+        pos: Position,
+        stop: fn() -> bool,
+    ) -> Result<(), Failure> {
         let State { kv, x, normed, qkv, hidden } = state;
         let mut rope = [(0.0, 0.0); HALF_HEAD];
         for (i, r) in rope.iter_mut().enumerate() {
@@ -319,6 +340,9 @@ impl<'a> Model<'a> {
 
         self.embed.row(token as usize, x);
         for (layer, kv) in self.layers.iter().zip(kv) {
+            if stop() {
+                return Err(Failure::Stopped);
+            }
             let mut delta = [0.0; DIM];
 
             layer.attn_norm.apply(x, normed);
@@ -338,6 +362,7 @@ impl<'a> Model<'a> {
         }
         normed.copy_from_slice(x);
         self.final_norm.apply(normed, x);
+        Ok(())
     }
 
     /// Projection sur les embeddings (poids partagés), puis argmax.

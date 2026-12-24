@@ -1,3 +1,6 @@
 /target
 *.nwa
 *.whl
+/rustymaths-pc.html
+/node_modules
+/captures

@@ -16,6 +16,17 @@ pub struct Label {
 }
 
 impl Label {
+    /// Arrondi facile à lire : quatre chiffres, ou la valeur complète quand ils cacheraient
+    /// l'écart avec un entier.
+    pub fn brief(&self) -> &[u8] {
+        let short = self.short.as_bytes();
+        if short.contains(&b'.') {
+            short
+        } else {
+            self.long.as_bytes()
+        }
+    }
+
     pub fn new(y: Num) -> Self {
         let (x, err) = (y.value(), y.error());
         let mut label = Self { exact: Text::new(), short: Text::new(), long: Text::new() };
@@ -59,6 +70,22 @@ pub(crate) fn push_int<const N: usize>(n: i64, out: &mut Text<N>) {
 /// Valeur décimale à sept chiffres significatifs.
 pub fn rounded(x: f64) -> Text<16> {
     decimal(x, 7)
+}
+
+/// Valeur lue sur une courbe où un pixel vaut `pixel` : au centième, ou plus précise quand
+/// on zoome, avec au moins deux chiffres.
+pub fn reading(value: f64, pixel: f64) -> Text<16> {
+    let exponent = |x: f64| libm::floor(libm::log10(abs(x))) as i32;
+    let digits = if value == 0.0 { 1 } else { exponent(value) - exponent(pixel / 2.0).min(-2) + 1 };
+    decimal(value, digits.clamp(2, 7))
+}
+
+/// Nombre écrit sur un axe gradué tous les `step` : assez de chiffres pour distinguer deux
+/// graduations voisines.
+pub fn graduation(value: f64, step: f64) -> Text<16> {
+    let exponent = |x: f64| libm::floor(libm::log10(abs(x))) as i32;
+    let digits = if value == 0.0 { 1 } else { exponent(value) - exponent(step) + 1 };
+    decimal(value, digits.clamp(7, 12))
 }
 
 /// Écriture décimale arrondie à `digits` chiffres significatifs.
@@ -339,6 +366,39 @@ mod tests {
         // Une valeur mal connue ne donne pas de forme compliquée.
         assert_eq!(Label::new(Num::new(0.333333, 1e-6)).exact.as_str(), "1/3");
         assert_eq!(Label::new(Num::new(1.41421, 1e-5)).exact.as_str(), "");
+    }
+
+    #[test]
+    fn lectures() {
+        for (value, pixel, expected) in [
+            (2.639953, 0.06, "2.64"),
+            (2.639953, 0.004, "2.64"),
+            (2.639953, 0.0004, "2.64"),
+            (2.639953, 0.00004, "2.63995"),
+            (-12345.678, 300.0, "-12345.68"),
+            (0.0000453999, 0.06, "4.5E-5"),
+            (0.0, 0.06, "0"),
+        ] {
+            assert_eq!(reading(value, pixel).as_str(), expected, "{value} {pixel}");
+        }
+        for (x, expected) in [(2.639953, "2.64"), (2.0004, "2.0004"), (12345.678, "12345.68")] {
+            let label = Label::new(Num::new(x, 0.0));
+            assert_eq!(core::str::from_utf8(label.brief()), Ok(expected));
+        }
+    }
+
+    #[test]
+    fn graduations() {
+        for (value, step, expected) in [
+            (0.0, 0.5, "0"),
+            (3.0 * 0.1, 0.1, "0.3"),
+            (-1.5, 0.5, "-1.5"),
+            (4000.0, 1000.0, "4000"),
+            (1000.0002, 1e-4, "1000.0002"),
+            (-3e9, 1e9, "-3E9"),
+        ] {
+            assert_eq!(graduation(value, step).as_str(), expected);
+        }
     }
 
     #[test]

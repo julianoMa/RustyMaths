@@ -10,12 +10,16 @@ use core::ptr::addr_of_mut;
 use crate::expr::{Exprs, Id, Node, Poly, MAX_DEGREE};
 use crate::label::{snap, Label};
 use crate::num::{abs, Num};
+use crate::text::Text;
 
 mod check;
 mod exact;
+mod integral;
+mod mistake;
 mod steps;
 pub use check::Verdict;
-pub use steps::{Look, Steps};
+pub use mistake::Mistake;
+pub use steps::{Look, Relation, Steps, Tangent};
 
 /// Nombre maximal de colonnes d'un tableau.
 pub const MAX_COLUMNS: usize = 20;
@@ -36,6 +40,18 @@ pub enum Error {
     Undefined,
     Periodic,
     Unsure,
+    /// f n'est pas définie au point choisi.
+    Outside,
+    /// f n'y est pas dérivable.
+    Corner,
+    /// Division par zéro.
+    Zero,
+    /// Calcul sans résultat, comme la racine d'un négatif.
+    Domain,
+    /// f n'est pas définie entre les deux bornes d'une intégrale.
+    Gap,
+    /// Une intégrale dont les chiffres ne seraient pas sûrs.
+    Imprecise,
 }
 
 impl Error {
@@ -48,6 +64,12 @@ impl Error {
             Error::Undefined => "Fonction non définie sur l'intervalle",
             Error::Periodic => "Bornes finies requises avec sin, cos, tan",
             Error::Unsure => "Je n'arrive pas à étudier cette fonction",
+            Error::Outside => "f n'est pas définie en ce point",
+            Error::Corner => "Pas de tangente : f n'est pas dérivable",
+            Error::Zero => "On ne peut pas diviser par zéro",
+            Error::Domain => "√, ln, sin... : seulement sur un réel",
+            Error::Gap => "f n'est pas définie sur tout l'intervalle",
+            Error::Imprecise => "Trop imprécis : rapproche les bornes",
         }
     }
 }
@@ -98,6 +120,10 @@ pub struct Table {
     pub kind: Kind,
     /// Intervalle réduit à [0; 2pi], faute de mieux, pour une fonction trigonométrique.
     pub restricted: bool,
+    /// La fonction étudiée est la différence des deux membres d'une inéquation.
+    pub difference: bool,
+    /// f est définie en un point isolé, que le tableau ne montre pas.
+    isolated: bool,
     columns: [Column; MAX_COLUMNS],
     zones: [Zone; MAX_COLUMNS],
     len: usize,
@@ -148,6 +174,11 @@ pub struct Workspace {
     pub traces: [Trace; 2],
     /// Pour trier les ordonnées, trop nombreuses pour la pile.
     pub sorted: Curve,
+    /// Solutions complexes de la dernière équation du second degré, si elle n'en a pas
+    /// de réelle.
+    pub complex_roots: Text<120>,
+    /// La dernière tangente.
+    pub line: Option<Tangent>,
     /// Les étapes de la dernière réponse.
     pub steps: Steps,
 }
@@ -228,6 +259,8 @@ impl Workspace {
             }
             addr_of_mut!((*p).table.kind).write(Kind::Sign);
             addr_of_mut!((*p).table.restricted).write(false);
+            addr_of_mut!((*p).table.difference).write(false);
+            addr_of_mut!((*p).table.isolated).write(false);
             addr_of_mut!((*p).table.len).write(0);
             addr_of_mut!((*p).root).write(0);
             for i in 0..2 {
@@ -238,9 +271,22 @@ impl Workspace {
                 addr_of_mut!((*trace).first).write(None);
             }
             addr_of_mut!((*p).sorted).write_bytes(0, 1);
+            addr_of_mut!((*p).complex_roots).write(Text::new());
+            addr_of_mut!((*p).line).write(None);
             Steps::init(addr_of_mut!((*p).steps));
             &mut *p
         }
+    }
+
+    /// Arrête les prochains calculs dès que `stop` est vraie. Leur résultat ne vaut alors
+    /// rien : voir `is_stopped`.
+    pub fn stop_when(&mut self, stop: fn() -> bool) -> &mut Self {
+        self.exprs.stop_when(stop);
+        self
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.exprs.is_stopped()
     }
 
     pub fn table(&self) -> &Table {
@@ -251,19 +297,13 @@ impl Workspace {
     /// remplit le tableau. La mémoire doit venir d'être initialisée.
     #[inline(never)]
     pub fn study(&mut self, kind: Kind, expr: &[u8], interval: &[u8]) -> Result<(), Error> {
-        self.traces.iter_mut().for_each(|t| t.first = None);
-        self.table.len = 0;
-        self.table.kind = kind;
         let f = self.exprs.parse(expr).map_err(|_| Error::Syntax)?;
-        self.root = f;
-        let simple = self.exprs.simplify(f);
-        let target = match kind {
-            Kind::Sign => simple,
-            Kind::Variation => self.exprs.derive(simple),
-        };
-        self.check_size()?;
+        self.study_node(kind, f, interval)
+    }
 
+    fn study_node(&mut self, kind: Kind, f: Id, interval: &[u8]) -> Result<(), Error> {
         let (mut lo, mut hi) = self.interval(interval)?;
+        self.table.restricted = false;
         if self.exprs.is_periodic(f) && (lo.x.is_infinite() || hi.x.is_infinite()) {
             if !interval.is_empty() {
                 return Err(Error::Periodic);
@@ -271,6 +311,22 @@ impl Workspace {
             self.table.restricted = true;
             (lo, hi) = self.interval(b"0,2pi")?;
         }
+        self.study_between(kind, f, lo, hi)
+    }
+
+    #[inline(never)]
+    fn study_between(&mut self, kind: Kind, f: Id, lo: Point, hi: Point) -> Result<(), Error> {
+        self.traces.iter_mut().for_each(|t| t.first = None);
+        self.table.len = 0;
+        self.table.kind = kind;
+        self.table.isolated = false;
+        self.root = f;
+        let simple = self.exprs.simplify(f);
+        let target = match kind {
+            Kind::Sign => simple,
+            Kind::Variation => self.exprs.derive(simple),
+        };
+        self.check_size()?;
 
         let mut points = Points::new();
         self.breaks(f, lo, hi, &mut points)?;
@@ -287,7 +343,7 @@ impl Workspace {
     }
 
     fn check_size(&self) -> Result<(), Error> {
-        if self.exprs.is_full() {
+        if self.exprs.is_full() || self.exprs.is_stopped() {
             Err(Error::TooLong)
         } else {
             Ok(())
@@ -549,7 +605,11 @@ impl Workspace {
             // commence et finit là où la fonction est définie.
             let mark = self.mark(f, target, start, last, zone);
             let keep = match (last, zone) {
-                (Zone::Undefined, Zone::Undefined) => false,
+                (Zone::Undefined, Zone::Undefined) => {
+                    let alone = !first && self.exprs.eval(f, start.num()).is_known();
+                    self.table.isolated |= alone;
+                    false
+                }
                 (a, b) => first || a != b || mark != Mark::Plain,
             };
             if keep {

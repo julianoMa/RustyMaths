@@ -15,10 +15,16 @@ use crate::num::Num;
 use crate::query::Task;
 use crate::text::Text;
 
+mod complex;
 mod derive;
+mod inequality;
 mod limit;
 mod primitive;
 mod solve;
+mod tangent;
+
+pub use inequality::Relation;
+pub use tangent::Tangent;
 
 const MAX_LINES: usize = 90;
 const MAX_TEXT: usize = 4000;
@@ -146,6 +152,7 @@ impl Workspace {
         };
         if done.is_none() || self.steps.full || self.exprs.is_full() {
             self.steps.clear();
+            self.complex_roots.clear();
         }
         !self.steps.is_empty()
     }

@@ -13,11 +13,16 @@
 
 [![Télécharger rustymaths.nwa](https://img.shields.io/badge/T%C3%A9l%C3%A9charger-rustymaths.nwa-B7410E?style=for-the-badge)](#1-télécharger-lapplication)
 
+**[Essaie-la dans ton navigateur](https://julianoma.github.io/RustyMaths/)**, sur ordinateur ou sur téléphone.
+
 </div>
 
 Tape une fonction, choisis une question, et RustyMaths te donne :
 
 - sa **dérivée**, une **primitive**, les solutions de **f(x) = 0** ou une **limite** ;
+- les solutions d'une **inéquation**, comme `x²-4 ≥ x`, sous forme d'intervalles ;
+- l'équation d'une **tangente**, tracée sur la courbe ;
+- le détail d'un calcul avec des **nombres complexes**, et toutes leurs écritures ;
 - son **tableau de signe** ou son **tableau de variation**, avec les valeurs ;
 - sa **courbe**, avec les points importants : tu peux zoomer et t'y déplacer ;
 - les **étapes du calcul**, avec les règles utilisées.
@@ -70,22 +75,56 @@ RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est p
 ## Utilisation
 
 1. Tape ta fonction, par exemple `x^3-3x+1`, puis appuie sur `EXE`.
-2. Choisis une question avec les flèches, puis appuie sur `EXE`.
+2. Choisis une question avec les flèches, puis appuie sur `EXE`. Plus rapide : tape son
+   numéro, de `1` à `8`.
 3. Appuie sur `Retour` pour revenir en arrière.
+
+**Écrire une fraction ou une puissance.** Tape `/` ou `^` : la formule se dessine comme sur
+papier, et une petite case montre ce qui manque. Mets des parenthèses quand il y a plusieurs
+termes, comme `(x+1)/(x-1)` ou `x^(1/2)`. Pour sortir de la fraction, tape `+`, `-` ou `*`.
+
+**Corriger une faute.** Si la formule est mal écrite, une flèche montre l'endroit à corriger.
+Le curseur y est déjà : tape la suite ou efface.
 
 **Voir les étapes.** Sous une dérivée, une primitive, une équation ou une limite, appuie
 encore sur `EXE`. Les flèches `↑` et `↓` font défiler les étapes. Si `EXE : étapes` ne
 s'affiche pas en bas de l'écran, l'application n'a pas de méthode claire à montrer.
 
+**Calculer une intégrale.** Quand l'application ne trouve pas de primitive, appuie sur `EXE` et
+tape deux bornes, comme `0,1` : elle donne une valeur approchée de l'intégrale. Il faut que la
+fonction soit définie partout entre les deux.
+
+**Résoudre une inéquation.** Choisis `Inéquation`, puis `<`, `≤`, `>` ou `≥` avec `↑` et `↓`.
+Tape le second membre, avec ou sans `x`, ou laisse vide pour comparer à 0. `EXE` donne les
+solutions, puis le tableau de signe qui les justifie.
+
+**Trouver une tangente.** Choisis `Tangente` et tape l'abscisse du point, comme `2` ou `π/4`.
+L'équation s'affiche avec le calcul, puis `EXE` trace la tangente en vert sur la courbe.
+
+**Calculer avec des nombres complexes.** Sur l'écran d'accueil, appuie sur la touche `i`, puis
+tape ton calcul, comme `(1+2i)(3-i)` ou `2exp(iπ/3)`. `EXE` donne les étapes, le conjugué, le
+module, l'argument et les formes algébrique, trigonométrique et exponentielle. Les équations
+du second degré donnent aussi leurs solutions complexes quand le discriminant est négatif.
+
 **Reprendre une fonction.** Sur le champ `f(x)`, la flèche `↑` ouvre l'historique des sept
 dernières fonctions étudiées.
+
+**Arrêter un calcul.** Si `Calcul en cours...` dure trop longtemps, appuie sur `Retour` : tu
+reviens à ta question, sans rien perdre.
+
+**Retrouver une touche.** La touche `shift` affiche l'aide de toutes les touches, sur un seul
+écran. Appuie sur n'importe quelle touche pour revenir où tu étais.
 
 **Changer de thème.** La touche boîte à outils passe du thème clair au thème sombre, sur
 tous les écrans.
 
 **Quitter.** Sur le champ `f(x)`, appuie sur `Retour` pour l'effacer, puis encore sur
 `Retour` pour sortir aussitôt. C'est plus rapide que la touche `Home`, et c'est la façon
-recommandée. L'historique et le thème reviennent à zéro quand on quitte l'application.
+recommandée. L'historique et le thème sont gardés.
+
+**Où sont-ils gardés ?** Dans un petit fichier `rustymaths.sav`, à côté de tes scripts Python :
+il prend moins de 500 octets, et l'application ne touche pas à tes scripts. Il disparaît avec
+eux quand la calculatrice est réinitialisée. S'il n'y a plus de place, rien n'est gardé.
 
 | Touche | Dans un tableau ou sur une courbe |
 | --- | --- |
@@ -107,12 +146,15 @@ recommandée. L'historique et le thème reviennent à zéro quand on quitte l'ap
 <br>
 
 - `≈` annonce une valeur arrondie.
-- Sur la courbe, la partie grise est hors de l'intervalle étudié.
+- Les nombres s'affichent avec une virgule, comme en cours, mais se tapent avec la touche `.` :
+  la touche `,` sépare les bornes d'un intervalle. `0,5` va donc de 0 à 5.
+- Sur la courbe, la partie grise est hors de l'intervalle étudié. Les nombres sont écrits le
+  long des axes, ou au bord de l'écran quand un axe n'est pas visible.
 - `?` annonce une limite que l'application n'a pas trouvée.
 - Une double barre marque un point où la fonction n'est pas définie, ou pas dérivable
   sur la ligne de f'.
 - Les angles sont en radians. Avec sin, cos ou tan, l'étude se fait sur [0 ; 2π] si tu
-  ne choisis pas d'intervalle.
+  ne choisis pas d'intervalle. C'est toujours le cas pour une inéquation.
 - `log` est le logarithme décimal, et `1/2x` se lit `1/(2x)`.
 - Pendant la saisie d'un intervalle ou d'une limite, la touche `Var` écrit `∞`.
 
@@ -130,14 +172,21 @@ recommandée. L'historique et le thème reviennent à zéro quand on quitte l'ap
   | Calculée et vérifiée, sans l'IA | Tu peux t'y fier. |
   | Valeurs arrondies, sans l'IA | Tu peux t'y fier, mais il n'y a pas de forme exacte. |
   | Réponse vérifiée par le calcul | L'IA a répondu juste : tu peux t'y fier. |
-  | Réponse fausse, ne t'y fie pas | L'IA s'est trompée. |
   | Incomplet : il manque une solution | Les solutions données sont justes, mais il y en a d'autres. |
   | Non vérifiée : l'IA peut se tromper | L'application n'a pas pu conclure : vérifie toi-même. |
+
+  Quand le calcul montre que la réponse de l'IA est fausse, l'application ne l'affiche pas :
+  elle écrit seulement qu'elle n'a pas trouvé.
+- **Certaines primitives ne s'écrivent pas** avec les fonctions du lycée : c'est démontré pour
+  `x*tan(x)`, `exp(x^2)` ou `sin(x)/x`. L'application le dit pour les formes les plus connues,
+  sans demander à l'IA.
+- **La valeur approchée d'une intégrale** est calculée sans l'IA. Si ses chiffres ne sont pas
+  sûrs, ou si la fonction n'est pas définie sur tout l'intervalle, l'application n'en donne pas.
 
   Ces calculs s'appuient sur des valeurs approchées : c'est très fiable, mais ce n'est pas une
   démonstration.
 - **Les étapes** viennent toujours du calcul, jamais de l'IA.
-- **Les tableaux et la courbe** sont calculés sans l'IA. Ils sont plus fiables, mais
+- **Les tableaux, la courbe et les inéquations** sont calculés sans l'IA. Ils sont plus fiables, mais
   deux zéros très proches peuvent échapper à la recherche quand la fonction n'est pas
   un polynôme.
 

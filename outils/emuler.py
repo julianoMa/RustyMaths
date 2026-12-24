@@ -3,8 +3,8 @@
     npx nwlink@1.0.0 nwa-bin -ts 0x10000000 rustymaths.nwa app.bin
     python outils/emuler.py app.bin
 
-Tape des calculs, vérifie que l'application répond puis se ferme avec Retour, et
-mesure la pile utilisée au pire moment. `--ecrans` affiche les textes écrits et
+Tape des calculs, vérifie que l'application répond, garde l'historique et se ferme avec
+Retour, et mesure la pile utilisée au pire moment. `--ecrans` affiche les textes écrits et
 `--vitesse` compte les instructions d'une réponse de l'IA et d'un tableau.
 """
 import hashlib
@@ -42,11 +42,15 @@ RAM_SIZE = STACK_SIZE = 0x40000
 DRAW_STRING, END = SYSTEM + 0x100, SYSTEM + 0x200
 UNUSED = b"\xa5"
 WIDTH, HEIGHT = 320, 240
+# Le système d'une N0120, réduit à ce que `eadk::saved_data` lit pour trouver la zone des
+# scripts Python : l'emplacement B, l'en-tête de la mémoire vive et la zone elle-même.
+SLOT_B, SYSTEM_RAM, SCRIPTS, SCRIPTS_SIZE = 0x90420000, 0x24000000, 0x24010000, 43008
 PUSH_RECT, VBLANK, SCAN, SLEEP = 0x14, 0x15, 0x22, 0x31
 
-# `!` est EXE, `o` OK, `T` la boîte à outils, `=` Retour, `p` la puissance, `P` pi, `V` Var ; `e l s c t r` écrivent
-# exp( ln( sin( cos( tan( sqrt(.
-KEYS = dict(zip("<^v>oT=!xVelpsctPr", [0, 1, 2, 3, 4, 16, 5, 52, 14, 15, 18, 19, 23, 24, 25, 26, 27, 28]))
+# `!` est EXE, `o` OK, `T` la boîte à outils, `H` shift, `=` Retour, `#` Retour pendant un
+# calcul, `p` la puissance, `P` pi, `V` Var ; `e l s c t r` écrivent exp( ln( sin( cos( tan(
+# sqrt(. Une espace laisse passer deux tours de boucle sans appuyer.
+KEYS = dict(zip("i<^v>oTH=#!xVelpsctPr", [21, 0, 1, 2, 3, 4, 16, 12, 5, 5, 52, 14, 15, 18, 19, 23, 24, 25, 26, 27, 28]))
 KEYS |= dict(zip("789()456*/123+-0.,", [30, 31, 32, 33, 34, 36, 37, 38, 39, 40, 42, 43, 44, 45, 46, 48, 49, 22]))
 
 # Chaque calcul part d'une application neuve et la quitte avec Retour.
@@ -56,7 +60,7 @@ SESSIONS = [
     "xp9+xp8+xp7+xp6+xp5+xp4+xp3+xp2+x+1!!====",
     "((((((x+1)*x+2)*x+3)*x+4)*x+5)*x+6)*x!!====",
     "xpx*exp2+1)*lx)/(1+sx)p2)!!====",
-    "x+*2!!====",
+    "x+*2!!===",
     # Primitive, équation, limite.
     "3xp4-2x+1!>!====",
     "xp2-5x+6!v!====",
@@ -65,7 +69,15 @@ SESSIONS = [
     "xp2*exp2x)*s3x)!>!====",
     "tx)-1!v!====",
     "xp3-x-1!v!====",
+    "lx)/(x+1)!>!====",
+    # Une primitive qui ne s'écrit pas avec les fonctions usuelles.
     "xtx)!>!====",
+    "e-xp2)*cx)!>!====",
+    # Sa valeur approchée entre deux bornes, corrigées, puis hors du domaine de f.
+    "xtx)!>!!0,1!====",
+    "xtx)!>!!0,V!======",
+    "xtx)!>!!0,2!V=====",
+    "rxp3+1)!>!!2,0!====",
     # Étapes de calcul, jusqu'en bas.
     "xp2*exp3x)!!!vvvvvvvv^=====",
     "xp3-6xp2+11x-6!v!!vvvvvvvvvvvvvv=====",
@@ -81,6 +93,35 @@ SESSIONS = [
     "sx)!vv!V0,9P!>>!<<<>>>>>>=====",
     "tx)+1/(x-1)!vv>!>>!<!====",
     "xp9-xp7+3xp5-x+1!vv>!>>!=====",
+    # Inéquations, avec le tableau et la courbe.
+    "xp2-5x+6!vvv!!v!!>======",
+    "(x+1)/(x-2)!vvv!v4-x/2!vv!>!======",
+    "(sx)+cx))*e-x)!vvv!vv1/2!vvvv!!======",
+    # Tangentes, avec la courbe, le zoom et le retour au cadrage de départ.
+    "xp3-3x+1!vvv>!2!v!>>>+v======",
+    "sx)*e-x)!vvv>!P/4!vvvv!<<<o>o--======",
+    "r(xp2+1)/x)!vvv>!1!!=V-2!!===",
+    "rx)!vvv>!0!!=====",
+    # Nombres complexes.
+    "(1+2i)(3-i)!vvvvvvvv^====",
+    "((1+r3)i)/(1-i))p5+e2iP/3)!vvvvvvvvvvvvvvvvvvvv====",
+    "i/(i-i)!<x!!===",
+    "xp2+x+1!v!!vvvvvvvv=====",
+    # Fautes de saisie, corrigées aussitôt.
+    "x+*2!!T3!!====",
+    "xp2-1!vv!V3,1!!T====",
+    # Raccourcis de la grille ; 9 et 0 n'y font rien.
+    "xp2-5x+6!901=2=6=81!=4====",
+    # Aide des touches, par-dessus l'accueil, un tableau et une courbe.
+    "HTT=xp2-5x+6!5HvH=!HoH!>=====",
+    # Calculs arrêtés : par l'IA, sans elle, un tableau et une inéquation, puis recommencés.
+    "lx)/(x+1)!2#2====",
+    "tx)-1!3#3====",
+    "e-xp2)!>!!0,99!#!====",
+    "tx)+1/(x-1)!6#5#7!#!====",
+    # Fractions modifiées au milieu, et une expression qui défile.
+    "1/(1/(1/x+1)+2)<<<<<<<<<<<x>>>>>>!!====",
+    "x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x<<<<<<<<<<!!====",
     # Zoom, curseur libre, thème sombre et historique.
     "xp3-3x+1!vv>!!++>>o>>>^v--<<<======",
     "Ttx)!vv!!-o>>>>T-<<<======",
@@ -89,13 +130,15 @@ SESSIONS = [
 
 # Une primitive par l'IA, une autre et une équation sans elle, un tableau et sa courbe,
 # la même avec 8 flèches, puis avec deux zooms.
-SPEEDS = ["xtx)!>!====", "xp2*sx)!>!====", "tx)-1!v!====", "sx)+x!vv>!!=====", "sx)+x!vv>!!>>>><<<<=====", "sx)+x!vv>!!++======"]
+SPEEDS = ["lx)/(x+1)!>!====", "xp2*sx)!>!====", "tx)-1!v!====", "xtx)!>!!0,1!====", "sx)+x!vv>!!=====", "sx)+x!vv>!!>>>><<<<=====", "sx)+x!vv>!!++======"]
 
 
 class Calculator:
-    def __init__(self, data, keys):
-        self.keys = list(keys)
+    def __init__(self, data, keys, scripts=None):
+        self.keys, self.all_texts = list(keys), []
         self.scans, self.texts, self.log = 0, [], hashlib.sha256()
+        # Entre deux attentes, l'application regarde le clavier pendant un calcul.
+        self.waited = True
         # Deux octets par pixel ; `pixels` compte ceux qui ont été écrits.
         self.screen, self.pixels = bytearray(2 * WIDTH * HEIGHT), 0
         self.uc = uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB | UC_MODE_MCLASS)
@@ -109,6 +152,12 @@ class Calculator:
         uc.mem_write(DRAW_STRING, b"\x70\x47")  # bx lr
         uc.hook_add(UC_HOOK_INTR, self.system_call)
         uc.hook_add(UC_HOOK_CODE, self.draw_string, begin=DRAW_STRING, end=DRAW_STRING)
+        if scripts is not None:
+            uc.mem_map(SYSTEM_RAM, 0x40000)
+            uc.mem_write(SLOT_B, struct.pack("<I8sII", 0xDEC0EDFE, b"23.2.5", SCRIPTS, SCRIPTS_SIZE))
+            uc.mem_write(SYSTEM_RAM, struct.pack("<4I", 0xEFEEDBBA, 0, SLOT_B, 0xEFEEDBBA))
+            magic = struct.pack("<I", 0xEE0BDDBA)
+            uc.mem_write(SCRIPTS, magic + scripts.ljust(SCRIPTS_SIZE, b"\0") + magic)
         self.entry = FLASH + struct.unpack_from("<I", data, 20)[0]
 
     def run(self):
@@ -161,6 +210,7 @@ class Calculator:
         text = bytes(uc.mem_read(address, 140)).split(b"\0")[0].decode()
         back = int.from_bytes(uc.mem_read(sp, 2), "little")
         self.texts.append(text)
+        self.all_texts.append(text)
         # Sans la police : chaque caractère est un rectangle d'une couleur à lui.
         x, y, (width, height) = point & 0xFFFF, point >> 16, (10, 18) if large & 1 else (7, 14)
         for char in text:
@@ -176,10 +226,19 @@ class Calculator:
             self.fill(a & 0xFFFF, a >> 16, b & 0xFFFF, b >> 16, color)
         elif call == SCAN:
             self.scan()
-        elif call not in (VBLANK, SLEEP):
+        elif call == SLEEP:
+            self.waited = True
+        elif call != VBLANK:
             raise RuntimeError(f"Exception {number}, appel {call:#x}, à {uc.reg_read(UC_ARM_REG_PC):#x}")
 
     def scan(self):
+        if not self.waited:
+            stop = self.keys[:1] == ["#"]
+            if stop:
+                self.keys.pop(0)
+            self.press(stop << KEYS["#"])
+            return
+        self.waited = False
         if "--ecrans" in sys.argv and self.texts:
             print(" ".join(t for t in self.texts if t), flush=True)
         self.texts = []
@@ -192,7 +251,13 @@ class Calculator:
         if self.scans % 2 == 0:
             if not self.keys:
                 raise RuntimeError("L'application ne s'est pas fermée avec Retour.")
-            pressed = 1 << KEYS[self.keys.pop(0)]
+            key = self.keys.pop(0)
+            if key == "#":
+                raise RuntimeError("Le calcul a fini avant d'être arrêté.")
+            pressed = 0 if key == " " else 1 << KEYS[key]
+        self.press(pressed)
+
+    def press(self, pressed):
         self.uc.reg_write(UC_ARM_REG_R0, pressed & 0xFFFFFFFF)
         self.uc.reg_write(UC_ARM_REG_R1, pressed >> 32)
 
@@ -207,12 +272,47 @@ def play(keys):
     return calculator.run(), calculator.log.hexdigest()
 
 
+def check_save():
+    """Le thème et l'historique reviennent, et les scripts Python restent intacts."""
+    with open(sys.argv[1], "rb") as file:
+        data = file.read()
+    content = b"essai.py\0\1print(1)\0"
+    script = struct.pack("<H", 2 + len(content)) + content
+    first = Calculator(data, "Tx+1!!====", script)
+    first.run()
+    kept = bytes(first.uc.mem_read(SCRIPTS + 4, SCRIPTS_SIZE))
+    # L'aide, qui montre le thème, l'historique, sa première fonction, puis sa dérivée : sans
+    # l'historique, fermée trop tôt.
+    second = Calculator(data, "HH^!!!====", kept)
+    second.run()
+    after = bytes(second.uc.mem_read(SCRIPTS + 4, SCRIPTS_SIZE))
+    if not (kept.startswith(script) and kept == after and b"rustymaths.sav" in kept):
+        raise RuntimeError("La zone des scripts Python a été abîmée.")
+    if "clair" not in second.all_texts:
+        raise RuntimeError("Le thème sombre n'a pas été gardé.")
+    print("Thème et historique gardés après la fermeture")
+
+
+def check_loading():
+    """L'écran de lancement laisse place à l'accueil, sans toucher à rien."""
+    with open(sys.argv[1], "rb") as file:
+        data = file.read()
+    calculator = Calculator(data, " " * 10 + "=")
+    calculator.run()
+    # « rad » n'est écrit que sur l'accueil.
+    if "rad" not in calculator.all_texts:
+        raise RuntimeError("L'écran de lancement ne se ferme pas tout seul.")
+    print("L'écran de lancement se ferme tout seul")
+
+
 if __name__ == "__main__":
     if "--vitesse" in sys.argv:
         for keys in SPEEDS:
             instructions, pixels = play(keys)
             print(f"{instructions / 1e6:.1f} M instructions, {pixels / 1e6:.2f} M pixels : {keys}")
         sys.exit()
+    check_loading()
+    check_save()
     with multiprocessing.Pool() as pool:
         results = pool.map(play, SESSIONS, chunksize=1)
     for keys, (stack, log) in zip(SESSIONS, results):

@@ -9,7 +9,7 @@ const LEFT: i32 = 14;
 const RIGHT: i32 = WIDTH - 8;
 /// Hauteur d'une ligne de phrase.
 const LINE: i32 = 17;
-const FONT: Font = Font { large: false, flat: false };
+const FONT: Font = Font::new(false, false);
 
 /// Écrit une phrase en allant à la ligne entre les mots. Renvoie la fin et la
 /// dernière ligne.
@@ -96,12 +96,13 @@ pub fn overflows(work: &Workspace, top: usize) -> bool {
     walk(work, top, false)
 }
 
-pub fn draw(work: &Workspace, top: usize) {
+/// `middle` et `right` rappellent les autres touches.
+pub fn draw(work: &Workspace, top: usize, middle: &str, right: &str) {
     let more = walk(work, top, true);
     let scroll = match (top > 0, more) {
         (_, true) => "Bas : suite",
-        (true, false) => "Haut : remonter",
+        (true, false) => "Haut : début",
         _ => "",
     };
-    ui::help(scroll, "", "Retour : réponse");
+    ui::help(scroll, middle, right);
 }

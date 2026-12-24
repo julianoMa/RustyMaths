@@ -4,15 +4,15 @@ use core::mem::{discriminant, Discriminant};
 use rustymaths::input::Input;
 use rustymaths::memory::Memory;
 use rustymaths::model::Model;
-use rustymaths::pretty::SMALL;
 use rustymaths::query::{self, Task};
-use rustymaths::study::{Error, Kind, Mark, Verdict};
+use rustymaths::save;
+use rustymaths::study::{Error, Kind, Mark, Mistake, Relation, Verdict, Workspace};
 use rustymaths::text::Text;
 
 use crate::curve_view::{self, View};
 use crate::eadk::{self, Key, Keys};
 use crate::ui::{self, frame, rect, small, small_right, BACKGROUND, MUTED, PANEL, SELECTED, TEXT};
-use crate::{steps_view, table_view};
+use crate::{loading_view, steps_view, table_view};
 
 /// Texte inséré par chaque touche.
 #[rustfmt::skip]
@@ -34,6 +34,19 @@ static INPUT_KEYS: [(Key, &str); 31] = [
 enum Question {
     Ask(Task),
     Study(Kind),
+    Inequality,
+    Tangent,
+}
+
+/// Champ où se trouve une faute de saisie.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Field {
+    Function,
+    Point,
+    Interval,
+    Bounds,
+    Right,
+    Complex,
 }
 
 struct Tile {
@@ -43,33 +56,72 @@ struct Tile {
     hint: &'static str,
 }
 
+/// Touches qui ouvrent une question de la grille, dans l'ordre.
+const TILE_KEYS: [Key; 8] =
+    [Key::One, Key::Two, Key::Three, Key::Four, Key::Five, Key::Six, Key::Seven, Key::Eight];
+
 /// Grille de deux colonnes, ligne par ligne.
-static TILES: [Tile; 6] = [
+static TILES: [Tile; 8] = [
     Tile { question: Question::Ask(Task::Derive), name: "Dérivée", hint: "f'(x)" },
     Tile { question: Question::Ask(Task::Primitive), name: "Primitive", hint: "∫f(x)" },
     Tile { question: Question::Ask(Task::Solve), name: "Équation", hint: "f(x)=0" },
     Tile { question: Question::Ask(Task::Limit), name: "Limite", hint: "x→a" },
     Tile { question: Question::Study(Kind::Sign), name: "Signe", hint: "+ 0 -" },
     Tile { question: Question::Study(Kind::Variation), name: "Variations", hint: "" },
+    Tile { question: Question::Inequality, name: "Inéquation", hint: "f(x)<k" },
+    Tile { question: Question::Tangent, name: "Tangente", hint: "en x=a" },
 ];
 
 enum Screen {
+    /// Logo et barre au lancement, avec le nombre de tours de boucle déjà passés.
+    Loading(i32),
     /// Saisie de f(x) et grille des questions.
     Home,
     /// Dernières fonctions, et celle qui est choisie.
     History(usize),
-    /// Saisie du point de la limite ou de l'intervalle d'étude.
+    /// Saisie du point, de l'intervalle d'étude ou du second membre.
     Detail,
+    /// Saisie d'un calcul avec i, et ce qui empêche de le faire.
+    Complex(&'static str),
+    /// Ses étapes et ses écritures, à partir de la ligne donnée.
+    Forms(usize),
     Computing,
     /// Sans verdict quand l'IA n'a pas pu répondre.
     Answer(Text<168>, Option<Verdict>),
+    /// Aucune réponse : celle de l'IA est fausse, ou `impossible` dit pourquoi.
+    NoAnswer,
+    /// Faute de primitive : saisie des bornes d'une intégrale, puis sa valeur approchée ou
+    /// ce qui empêche de la calculer.
+    Bounds,
+    Integral(Result<Text<16>, &'static str>),
     /// Étapes de la réponse, à partir de la ligne donnée. Elles sont dans `memory`.
     Steps(usize, Text<168>, Option<Verdict>),
+    /// Réponse et méthode sur le même écran, à partir de la ligne donnée.
+    Report(usize),
+    /// Faute de saisie : le curseur du champ la montre.
+    Mistake(Field, &'static str),
     Error(&'static str),
     /// L'étude est dans `memory` ; on retient la colonne choisie.
     Table(usize),
     Curve(usize),
 }
+
+/// Touches et ce qu'elles font, trois lignes par écran concerné. Le thème s'ajoute à la
+/// deuxième ligne.
+static HELP: [(&str, &str); 12] = [
+    ("shift", "Ouvrir ou fermer cette aide"),
+    ("Outils", "Passer au thème "),
+    ("Retour", "Revenir, effacer, stopper, quitter"),
+    ("Haut", "Accueil : historique"),
+    ("1 à 8", "Accueil : ouvrir une question"),
+    ("i", "Accueil : nombres complexes"),
+    ("EXE", "Résultat : étapes, tableau, courbe"),
+    ("Var", "Résultat : autre point ou bornes"),
+    ("Var", "Point ou bornes : écrire ∞"),
+    ("+ et -", "Courbe : zoomer, dézoomer"),
+    ("OK", "Courbe : curseur libre"),
+    ("Haut, Bas", "Courbe : déplacer la vue"),
+];
 
 /// Répétition des flèches et de l'effacement, en tours de boucle de 50 ms.
 const REPEAT_DELAY: u32 = 8;
@@ -80,6 +132,8 @@ pub struct App<'a> {
     model: Model<'a>,
     memory: &'a mut Memory,
     screen: Screen,
+    /// L'aide des touches cache l'écran, qui revient quand on la ferme.
+    help: bool,
     /// Écran déjà dessiné, pour n'effacer que quand il change.
     drawn: Option<Discriminant<Screen>>,
     /// Partie visible de la courbe.
@@ -88,12 +142,24 @@ pub struct App<'a> {
     shown: (usize, View),
     /// Durée d'appui sur la touche, en tours de boucle ; 0 au premier.
     held: u32,
+    /// Touches enfoncées au tour précédent.
+    previous: Keys,
+    /// Retour vient d'arrêter un calcul.
+    stopped: bool,
     tile: usize,
     /// Sur l'accueil : la grille est active, et non le champ f(x).
     choosing: bool,
     expr: Input<64>,
     point: Input<16>,
     interval: Input<24>,
+    /// Bornes d'une intégrale.
+    bounds: Input<24>,
+    /// Il est démontré que la primitive ne s'écrit pas avec les fonctions usuelles.
+    impossible: bool,
+    /// Signe et second membre d'une inéquation ; vide, il vaut 0.
+    relation: usize,
+    right: Input<32>,
+    complex: Input<64>,
 }
 
 impl<'a> App<'a> {
@@ -101,73 +167,133 @@ impl<'a> App<'a> {
         Self {
             model,
             memory,
-            screen: Screen::Home,
+            screen: Screen::Loading(0),
+            help: false,
             drawn: None,
             view: View::EMPTY,
             shown: (0, View::EMPTY),
             held: 0,
+            previous: Keys::default(),
+            stopped: false,
             tile: 0,
             choosing: false,
             expr: Input::default(),
             point: Input::default(),
             interval: Input::default(),
+            bounds: Input::default(),
+            impossible: false,
+            relation: 0,
+            right: Input::default(),
+            complex: Input::default(),
         }
     }
 
     /// Boucle principale, jusqu'à l'appui sur Home, ou sur Retour quand il n'y a
     /// plus rien à effacer.
+    #[cfg(target_os = "none")]
     pub fn run(&mut self) {
+        self.start();
+        while self.step() {
+            eadk::sleep_ms(50);
+        }
+    }
+
+    /// Écrit aussitôt ce qui change : Home ferme l'application sans prévenir.
+    fn save(&self) {
+        if let Some(data) = eadk::saved_data() {
+            save::write(data, ui::is_dark(), &self.memory.history);
+        }
+    }
+
+    /// Reprend le thème et l'historique, puis dessine.
+    pub fn start(&mut self) {
+        if let Some(data) = eadk::saved_data() {
+            ui::set_dark(save::read(data, &mut self.memory.history));
+        }
         self.draw();
         // Une touche encore enfoncée au lancement ne compte pas.
-        let mut previous = Keys::scan();
-        loop {
-            let keys = Keys::scan();
-            let mut pressed = keys.newly_pressed(previous);
-            self.held = if pressed.is_empty() && !keys.is_empty() { self.held + 1 } else { 0 };
-            if self.held >= REPEAT_DELAY && self.held % 2 == 0 {
-                pressed = keys.repeatable();
-            }
-            if pressed.contains(Key::Home) {
-                // Le système intercepte Home : il interrompt l'application et
-                // remet en état sa propre mémoire, que la nôtre recouvre.
-                // Revenir de nous-mêmes au même moment peut le faire planter,
-                // donc on le laisse faire. Le retour n'est qu'un secours.
-                eadk::sleep_ms(HOME_TIMEOUT_MS);
-                return;
-            }
-            // Le système n'intercepte pas Retour : on peut rendre la main aussitôt.
-            if pressed.contains(Key::Back) && self.can_quit() {
-                return;
-            }
-            if !pressed.is_empty() {
-                self.handle(pressed);
+        self.previous = Keys::scan();
+    }
+
+    /// Un tour de boucle ; faux quand l'application doit se fermer.
+    pub fn step(&mut self) -> bool {
+        let keys = Keys::scan();
+        let mut pressed = keys.newly_pressed(self.previous);
+        self.held = if pressed.is_empty() && !keys.is_empty() { self.held + 1 } else { 0 };
+        if self.held >= REPEAT_DELAY && self.held % 2 == 0 {
+            pressed = keys.repeatable();
+        }
+        if let Screen::Loading(step) = self.screen {
+            let done = step >= loading_view::STEPS;
+            // Une touche passe cet écran et agit aussitôt sur l'accueil.
+            let skipped = !pressed.is_empty();
+            self.screen = if done || skipped { Screen::Home } else { Screen::Loading(step + 1) };
+            if !skipped {
                 self.draw();
             }
-            eadk::sleep_ms(50);
-            previous = keys;
         }
+        if pressed.contains(Key::Home) {
+            // Le système intercepte Home : il interrompt l'application et
+            // remet en état sa propre mémoire, que la nôtre recouvre.
+            // Revenir de nous-mêmes au même moment peut le faire planter,
+            // donc on le laisse faire. Le retour n'est qu'un secours.
+            eadk::sleep_ms(HOME_TIMEOUT_MS);
+            return false;
+        }
+        // Le système n'intercepte pas Retour : on peut rendre la main aussitôt.
+        if pressed.contains(Key::Back) && self.can_quit() {
+            return false;
+        }
+        if !pressed.is_empty() {
+            self.handle(pressed);
+            self.draw();
+        }
+        // Retour, encore enfoncée après avoir arrêté un calcul, ne doit pas agir deux fois.
+        let stopped = core::mem::take(&mut self.stopped);
+        self.previous = if stopped { Keys::scan() } else { keys };
+        true
     }
 
     /// Sur le champ f(x) vide, Retour quitte l'application.
     fn can_quit(&self) -> bool {
-        matches!(self.screen, Screen::Home) && !self.choosing && self.expr.is_empty()
+        matches!(self.screen, Screen::Home) && !self.help && !self.choosing && self.expr.is_empty()
     }
 
     fn question(&self) -> Question {
         TILES[self.tile].question
     }
 
-    /// La question a-t-elle un point ou un intervalle ?
+    /// La question a-t-elle un point, un intervalle ou un second membre ?
     fn has_detail(&self) -> bool {
-        matches!(self.question(), Question::Ask(Task::Limit) | Question::Study(_))
+        self.asks_first() || matches!(self.question(), Question::Study(_))
+    }
+
+    /// Faut-il le demander avant de calculer ?
+    fn asks_first(&self) -> bool {
+        self.needs_point() || self.question() == Question::Inequality
+    }
+
+    /// Sans primitive, on propose une valeur approchée de l'intégrale.
+    fn has_integral(&self) -> bool {
+        self.question() == Question::Ask(Task::Primitive)
+    }
+
+    fn needs_point(&self) -> bool {
+        matches!(self.question(), Question::Ask(Task::Limit) | Question::Tangent)
     }
 
     // --- Clavier ---
 
     fn handle(&mut self, pressed: Keys) {
         if pressed.contains(Key::Toolbox) {
-            ui::toggle_theme();
+            ui::set_dark(!ui::is_dark());
+            self.save();
             // Tout l'écran change de couleur.
+            self.drawn = None;
+            return;
+        }
+        if self.help || pressed.contains(Key::Shift) {
+            self.help = !self.help;
             self.drawn = None;
             return;
         }
@@ -176,37 +302,70 @@ impl<'a> App<'a> {
         match self.screen {
             Screen::Home => self.handle_home(pressed, enter),
             Screen::History(row) => self.handle_history(row, pressed, enter),
-            Screen::Detail => {
-                if enter {
-                    // Une limite a besoin d'un point.
-                    if self.question() != Question::Ask(Task::Limit) || !self.point.is_empty() {
-                        self.compute();
-                    }
-                } else if pressed.contains(Key::Back) {
-                    self.screen = Screen::Home;
-                } else if matches!(self.question(), Question::Study(_)) {
-                    edit(&mut self.interval, pressed);
+            Screen::Detail => self.handle_detail(pressed, enter),
+            Screen::Complex(_) => self.handle_complex(pressed, enter),
+            Screen::Forms(top) => {
+                if enter || pressed.contains(Key::Back) {
+                    self.screen = Screen::Complex("");
+                } else if let Some(top) = self.scroll(top, pressed) {
+                    self.screen = Screen::Forms(top);
                 } else {
-                    edit(&mut self.point, pressed);
+                    self.handle_complex(pressed, false);
                 }
             }
-            Screen::Computing => {}
+            Screen::Loading(_) | Screen::Computing => {}
             Screen::Answer(answer, verdict) if enter && has_steps => {
                 self.screen = Screen::Steps(0, answer, verdict);
             }
             Screen::Steps(top, answer, verdict) => {
-                let more = self.memory.workspace().is_some_and(|w| steps_view::overflows(w, top));
                 if enter || pressed.contains(Key::Back) {
                     self.screen = Screen::Answer(answer, verdict);
-                } else if pressed.contains(Key::Up) {
-                    self.screen = Screen::Steps(top.saturating_sub(1), answer, verdict);
-                } else if pressed.contains(Key::Down) {
-                    self.screen = Screen::Steps(top + more as usize, answer, verdict);
+                } else if let Some(top) = self.scroll(top, pressed) {
+                    self.screen = Screen::Steps(top, answer, verdict);
                 } else {
                     self.leave(pressed);
                 }
             }
-            Screen::Answer(..) | Screen::Error(_) => {
+            Screen::Report(top) => {
+                if enter && self.question() == Question::Tangent {
+                    self.open_tangent();
+                } else if enter {
+                    self.open_table();
+                } else if pressed.contains(Key::Back) {
+                    self.screen = Screen::Home;
+                } else if let Some(top) = self.scroll(top, pressed) {
+                    self.screen = Screen::Report(top);
+                } else {
+                    self.leave(pressed);
+                }
+            }
+            // Les autres touches corrigent aussitôt.
+            Screen::Mistake(field, _) => {
+                self.choosing &= field != Field::Function;
+                self.screen = match field {
+                    Field::Function => Screen::Home,
+                    Field::Complex => Screen::Complex(""),
+                    Field::Bounds => Screen::Bounds,
+                    _ => Screen::Detail,
+                };
+                if !enter && !pressed.contains(Key::Back) {
+                    self.handle(pressed);
+                }
+            }
+            Screen::NoAnswer if self.has_integral() && (enter || pressed.contains(Key::Var)) => {
+                self.screen = Screen::Bounds;
+            }
+            Screen::Bounds => {
+                if pressed.contains(Key::Back) {
+                    self.screen = Screen::NoAnswer;
+                } else if !enter {
+                    edit(&mut self.bounds, pressed);
+                } else if !self.bounds.is_empty() {
+                    self.compute_integral();
+                }
+            }
+            Screen::Integral(_) if pressed.contains(Key::Var) => self.screen = Screen::Bounds,
+            Screen::Answer(..) | Screen::NoAnswer | Screen::Integral(_) | Screen::Error(_) => {
                 if enter || pressed.contains(Key::Back) {
                     self.screen = Screen::Home;
                 } else {
@@ -216,7 +375,10 @@ impl<'a> App<'a> {
             Screen::Table(column) => match self.browse(column, pressed) {
                 Some(column) => self.screen = Screen::Table(column),
                 None if enter => self.open_curve(column),
-                None if pressed.contains(Key::Back) => self.screen = Screen::Home,
+                None if pressed.contains(Key::Back) => {
+                    let report = self.question() == Question::Inequality;
+                    self.screen = if report { Screen::Report(0) } else { Screen::Home };
+                }
                 None => self.leave(pressed),
             },
             Screen::Curve(column) => self.handle_curve(column, pressed),
@@ -224,6 +386,10 @@ impl<'a> App<'a> {
     }
 
     fn handle_home(&mut self, pressed: Keys, enter: bool) {
+        if pressed.contains(Key::Imaginary) {
+            self.open_complex();
+            return;
+        }
         if !self.choosing {
             if enter || pressed.contains(Key::Down) {
                 self.choosing = !self.expr.is_empty();
@@ -238,8 +404,12 @@ impl<'a> App<'a> {
             }
             return;
         }
-        if enter {
-            if self.question() == Question::Ask(Task::Limit) {
+        let shortcut = TILE_KEYS.iter().position(|&key| pressed.contains(key));
+        if let Some(tile) = shortcut {
+            self.tile = tile;
+        }
+        if enter || shortcut.is_some() {
+            if self.asks_first() {
                 self.screen = Screen::Detail;
             } else {
                 self.compute();
@@ -254,8 +424,81 @@ impl<'a> App<'a> {
             self.tile -= self.tile % 2;
         } else if pressed.contains(Key::Right) {
             self.tile |= 1;
+        } else if pressed.contains(Key::Zero) || pressed.contains(Key::Nine) {
+            // Sans question : ne pas l'écrire dans f(x), à côté des raccourcis.
         } else {
             self.type_in(pressed);
+        }
+    }
+
+    /// Un calcul commencé dans le champ f(x), sans x, continue avec i.
+    fn open_complex(&mut self) {
+        let expr = self.expr.as_bytes();
+        let has_x = (0..expr.len()).any(|i| expr[i] == b'x' && !expr[..i].ends_with(b"e"));
+        if !expr.is_empty() && !has_x {
+            self.complex.set(expr);
+            self.complex.insert(b"i");
+            self.expr.clear();
+        } else if self.complex.is_empty() {
+            self.complex.insert(b"i");
+        }
+        self.choosing = false;
+        self.screen = Screen::Complex("");
+    }
+
+    fn handle_complex(&mut self, pressed: Keys, enter: bool) {
+        if enter {
+            if !self.complex.is_empty() {
+                self.compute_complex();
+            }
+            return;
+        }
+        self.screen = Screen::Complex("");
+        if !pressed.contains(Key::Back) {
+            edit(&mut self.complex, pressed);
+            if pressed.contains(Key::Imaginary) {
+                self.complex.insert(b"i");
+            }
+        } else if self.complex.is_empty() {
+            self.screen = Screen::Home;
+        } else {
+            self.complex.clear();
+        }
+    }
+
+    fn handle_detail(&mut self, pressed: Keys, enter: bool) {
+        let question = self.question();
+        if enter {
+            if !self.needs_point() || !self.point.is_empty() {
+                self.compute();
+            }
+        } else if pressed.contains(Key::Back) {
+            self.screen = Screen::Home;
+        } else if question == Question::Inequality {
+            let count = Relation::ALL.len();
+            if pressed.contains(Key::Down) {
+                self.relation = (self.relation + 1) % count;
+            } else if pressed.contains(Key::Up) {
+                self.relation = (self.relation + count - 1) % count;
+            } else {
+                edit(&mut self.right, pressed);
+            }
+        } else if matches!(question, Question::Study(_)) {
+            edit(&mut self.interval, pressed);
+        } else {
+            edit(&mut self.point, pressed);
+        }
+    }
+
+    /// Première ligne à montrer après l'appui sur une flèche.
+    fn scroll(&mut self, top: usize, pressed: Keys) -> Option<usize> {
+        if pressed.contains(Key::Up) {
+            Some(top.saturating_sub(1))
+        } else if pressed.contains(Key::Down) {
+            let more = self.memory.workspace().is_some_and(|w| steps_view::overflows(w, top));
+            Some(top + more as usize)
+        } else {
+            None
         }
     }
 
@@ -294,6 +537,13 @@ impl<'a> App<'a> {
         }
     }
 
+    /// Ouvre le tableau de l'inéquation.
+    fn open_table(&mut self) {
+        if let Some(work) = self.memory.workspace() {
+            self.screen = table_screen(work);
+        }
+    }
+
     fn open_curve(&mut self, column: usize) {
         if let Some(work) = self.memory.workspace() {
             self.view = View::new(work.table());
@@ -301,13 +551,23 @@ impl<'a> App<'a> {
         }
     }
 
+    fn open_tangent(&mut self) {
+        if let Some(work) = self.memory.workspace() {
+            if let Some(line) = work.line {
+                self.view = View::around(work, line);
+                self.screen = Screen::Curve(0);
+            }
+        }
+    }
+
     fn handle_curve(&mut self, column: usize, pressed: Keys) {
         let moved = self.browse(column, pressed);
+        let tangent = self.question() == Question::Tangent;
         let Some(work) = self.memory.workspace() else { return };
         let view = &mut self.view;
         if pressed.contains(Key::Exe) || (pressed.contains(Key::Back) && !view.moved) {
             view.reset(work);
-            self.screen = Screen::Table(column);
+            self.screen = if tangent { Screen::Report(0) } else { Screen::Table(column) };
         } else if pressed.contains(Key::Back) {
             view.reset(work);
         } else if pressed.contains(Key::Ok) {
@@ -344,37 +604,125 @@ impl<'a> App<'a> {
 
     // --- Calcul ---
 
-    fn compute(&mut self) {
-        self.memory.history.push(self.expr.as_bytes());
-        self.screen = Screen::Computing;
-        self.draw();
+    /// Cherche une faute de saisie et place le curseur dessus.
+    fn find_mistake(&mut self) -> Option<Screen> {
+        let question = self.question();
+        let work = self.memory.new_workspace();
+        if let Some(Mistake { at, message }) = work.mistake(self.expr.as_bytes()) {
+            self.expr.move_to(at);
+            return Some(Screen::Mistake(Field::Function, message));
+        }
+        let (field, mistake) = match question {
+            Question::Ask(Task::Limit) => (Field::Point, work.point_mistake(self.point.as_bytes())),
+            Question::Tangent => (Field::Point, work.number_mistake(self.point.as_bytes())),
+            Question::Study(_) => {
+                (Field::Interval, work.interval_mistake(self.interval.as_bytes()))
+            }
+            Question::Inequality if !self.right.is_empty() => {
+                (Field::Right, work.mistake(self.right.as_bytes()))
+            }
+            _ => return None,
+        };
+        let Mistake { at, message } = mistake?;
+        match field {
+            Field::Point => self.point.move_to(at),
+            Field::Interval => self.interval.move_to(at),
+            _ => self.right.move_to(at),
+        }
+        Some(Screen::Mistake(field, message))
+    }
 
-        self.screen = match self.question() {
-            Question::Ask(task) => {
-                let screen = self.answer(task);
-                self.explain(task, &screen);
-                screen
-            }
-            Question::Study(kind) => {
-                let work = self.memory.new_workspace();
-                match work.study(kind, self.expr.as_bytes(), self.interval.as_bytes()) {
-                    Ok(()) => {
-                        let mut columns = work.table().columns().iter();
-                        Screen::Table(columns.position(|c| c.mark != Mark::Plain).unwrap_or(0))
-                    }
-                    Err(error) => Screen::Error(error.message()),
-                }
-            }
+    fn compute_complex(&mut self) {
+        let work = self.memory.new_workspace();
+        if let Some(Mistake { at, message }) = work.complex_mistake(self.complex.as_bytes()) {
+            self.complex.move_to(at);
+            self.screen = Screen::Mistake(Field::Complex, message);
+            return;
+        }
+        let work = self.memory.new_workspace();
+        self.screen = match work.complex(self.complex.as_bytes()) {
+            Ok(()) => Screen::Forms(0),
+            Err(error) => Screen::Complex(error.message()),
         };
     }
 
-    /// Prépare les étapes d'une réponse sûre, s'il y a une méthode à montrer.
-    fn explain(&mut self, task: Task, screen: &Screen) {
+    fn compute_integral(&mut self) {
         let work = self.memory.new_workspace();
-        let Screen::Answer(answer, Some(verdict)) = screen else { return };
+        if let Some(Mistake { at, message }) = work.bounds_mistake(self.bounds.as_bytes()) {
+            self.bounds.move_to(at);
+            self.screen = Screen::Mistake(Field::Bounds, message);
+            return;
+        }
+        self.screen = Screen::Computing;
+        self.draw();
+        let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
+        let value = work.integral(self.expr.as_bytes(), self.bounds.as_bytes());
+        self.stopped = work.is_stopped();
+        self.screen = match self.stopped {
+            true => Screen::Bounds,
+            false => Screen::Integral(value.map_err(Error::message)),
+        };
+    }
+
+    fn compute(&mut self) {
+        let detail = matches!(self.screen, Screen::Detail);
+        if let Some(screen) = self.find_mistake() {
+            self.screen = screen;
+            return;
+        }
+        self.memory.history.push(self.expr.as_bytes());
+        self.save();
+        self.screen = Screen::Computing;
+        self.draw();
+
+        let result = self.result();
+        self.stopped = result.is_none();
+        self.screen = match result {
+            Some(screen) => screen,
+            // Là où le calcul a été demandé.
+            None if detail => Screen::Detail,
+            None => Screen::Home,
+        };
+    }
+
+    /// L'écran qui répond à la question, ou `None` si Retour a arrêté le calcul.
+    fn result(&mut self) -> Option<Screen> {
+        let question = self.question();
+        if let Question::Ask(task) = question {
+            let screen = self.answer(task)?;
+            self.explain(task, &screen)?;
+            return Some(screen);
+        }
+        let expr = self.expr.as_bytes();
+        let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
+        let done = match question {
+            Question::Study(kind) => work.study(kind, expr, self.interval.as_bytes()),
+            Question::Inequality => {
+                work.inequality(expr, Relation::ALL[self.relation], self.right.as_bytes())
+            }
+            _ => work.tangent(expr, self.point.as_bytes()),
+        };
+        if work.is_stopped() {
+            return None;
+        }
+        // Les courbes se dessinent sans interruption.
+        work.stop_when(|| false);
+        Some(match (done, question) {
+            (Err(error), _) => Screen::Error(error.message()),
+            (Ok(()), Question::Study(_)) => table_screen(work),
+            _ => Screen::Report(0),
+        })
+    }
+
+    /// Prépare les étapes d'une réponse sûre, s'il y a une méthode à montrer. `None` si
+    /// Retour a arrêté le calcul.
+    fn explain(&mut self, task: Task, screen: &Screen) -> Option<()> {
+        let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
+        let Screen::Answer(answer, Some(verdict)) = screen else { return Some(()) };
         if matches!(verdict, Verdict::Exact | Verdict::Rounded | Verdict::Right) {
             work.explain(task, self.expr.as_bytes(), self.point.as_bytes(), answer.as_bytes());
         }
+        (!work.is_stopped()).then_some(())
     }
 
     fn has_steps(&mut self) -> bool {
@@ -383,38 +731,83 @@ impl<'a> App<'a> {
 
     /// Réponse calculée sans l'IA si possible. Sinon, réponse de l'IA suivie de sa
     /// vérification. L'IA et les calculs se partagent la même mémoire, l'un après
-    /// l'autre.
-    fn answer(&mut self, task: Task) -> Screen {
+    /// l'autre. `None` si Retour a arrêté le calcul.
+    fn answer(&mut self, task: Task) -> Option<Screen> {
         let mut answer = Text::new();
         let expr = self.expr.as_bytes();
         let point = if task == Task::Limit { self.point.as_bytes() } else { b"" };
-        let rounded = match self.memory.new_workspace().exact(task, expr, point, &mut answer) {
+        let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
+        let exact = work.exact(task, expr, point, &mut answer);
+        if work.is_stopped() {
+            return None;
+        }
+        let rounded = match exact {
             Ok(Verdict::Rounded) => Some(answer),
-            Ok(verdict) => return Screen::Answer(answer, Some(verdict)),
-            Err(error @ Error::Syntax) => return Screen::Error(error.message()),
+            Ok(verdict) => return Some(Screen::Answer(answer, Some(verdict))),
+            Err(error @ Error::Syntax) => return Some(Screen::Error(error.message())),
             // Trop compliqué pour le calcul.
             Err(_) => None,
         };
+        self.impossible = false;
+        if task == Task::Primitive {
+            // L'IA ne trouverait rien de juste.
+            let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
+            self.impossible = work.has_no_primitive(expr);
+            if work.is_stopped() {
+                return None;
+            }
+            if self.impossible {
+                return Some(Screen::NoAnswer);
+            }
+        }
         // L'IA connaît peut-être une forme exacte.
         let spaced = query::space_operators(expr);
         let state = self.memory.state();
-        query::ask(&self.model, state, task, spaced.as_bytes(), point, &mut answer);
-        let verdict = (!answer.as_bytes().starts_with(b"Trop long"))
-            .then(|| self.memory.new_workspace().check(task, expr, point, answer.as_bytes()));
-        match rounded {
+        if !query::ask(
+            &self.model,
+            state,
+            task,
+            spaced.as_bytes(),
+            point,
+            &mut answer,
+            eadk::wants_stop,
+        ) {
+            return None;
+        }
+        let mut verdict = None;
+        if !answer.as_bytes().starts_with(b"Trop long") {
+            let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
+            verdict = Some(work.check(task, expr, point, answer.as_bytes()));
+            if work.is_stopped() {
+                return None;
+            }
+        }
+        Some(match rounded {
             Some(rounded) if verdict != Some(Verdict::Right) => {
                 Screen::Answer(rounded, Some(Verdict::Rounded))
             }
+            // Une réponse fausse ne sert à rien.
+            _ if verdict == Some(Verdict::Wrong) => Screen::NoAnswer,
+            // Trop long pour l'IA, mais pas pour une intégrale.
+            _ if verdict.is_none() && task == Task::Primitive => Screen::NoAnswer,
             _ => Screen::Answer(answer, verdict),
-        }
+        })
     }
 
     // --- Dessin ---
 
     fn draw(&mut self) {
         eadk::wait_for_vblank();
+        if self.help {
+            draw_keys();
+            return;
+        }
         let screen = discriminant(&self.screen);
         let changed = self.drawn.replace(screen) != Some(screen);
+        if let Screen::Loading(step) = self.screen {
+            loading_view::draw(step, changed);
+            return;
+        }
         if let Screen::Curve(column) = self.screen {
             let previous = core::mem::replace(&mut self.shown, (column, self.view));
             if !changed {
@@ -430,7 +823,8 @@ impl<'a> App<'a> {
             }
         }
         // Le tableau et la courbe couvrent eux-mêmes tout l'écran.
-        let scrolled = matches!(self.screen, Screen::Steps(..));
+        let scrolled =
+            matches!(self.screen, Screen::Steps(..) | Screen::Report(_) | Screen::Forms(_));
         if scrolled || changed && !matches!(self.screen, Screen::Table(_) | Screen::Curve(_)) {
             ui::clear();
         }
@@ -440,19 +834,24 @@ impl<'a> App<'a> {
             Screen::History(_) => "Historique",
             Screen::Curve(_) => "Courbe",
             Screen::Steps(..) => "Étapes",
+            Screen::Mistake(..) => "À corriger",
+            Screen::Complex(_) | Screen::Forms(_) => "Complexes",
             _ => name,
         });
 
         let has_steps = self.has_steps();
         let expr = self.expr.as_bytes();
         match &self.screen {
+            // Dessiné plus haut.
+            Screen::Loading(_) => {}
             Screen::Home => self.draw_home(),
             &Screen::History(row) => self.draw_history(row),
             Screen::Detail => self.draw_detail(),
+            Screen::Complex(message) => self.draw_complex(message),
             Screen::Computing => {
                 ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
                 small("Calcul en cours...", 97, 112, MUTED, BACKGROUND);
-                ui::help("", "", "");
+                ui::help("", "", "Retour : stopper");
             }
             Screen::Answer(answer, verdict) => {
                 ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
@@ -462,11 +861,37 @@ impl<'a> App<'a> {
                 }
                 self.draw_result_help(has_steps);
             }
-            &Screen::Steps(top, ..) => {
-                if let Some(work) = self.memory.workspace() {
-                    steps_view::draw(work, top);
+            Screen::NoAnswer => {
+                ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
+                self.draw_no_answer();
+                if self.has_integral() {
+                    ui::help("EXE : intégrale", "", "Retour : fermer");
+                } else {
+                    self.draw_result_help(false);
                 }
             }
+            Screen::Bounds => self.draw_bounds(),
+            Screen::Integral(value) => self.draw_integral(value),
+            &Screen::Steps(top, ..) => {
+                if let Some(work) = self.memory.workspace() {
+                    steps_view::draw(work, top, "", "Retour : réponse");
+                }
+            }
+            &Screen::Report(top) => {
+                let (enter, var) = match self.question() {
+                    Question::Tangent => ("EXE : courbe", "Var : point"),
+                    _ => ("EXE : tableau", "Var : modifier"),
+                };
+                if let Some(work) = self.memory.workspace() {
+                    steps_view::draw(work, top, enter, var);
+                }
+            }
+            &Screen::Forms(top) => {
+                if let Some(work) = self.memory.workspace() {
+                    steps_view::draw(work, top, "", "Retour : calcul");
+                }
+            }
+            &Screen::Mistake(field, message) => self.draw_mistake(field, message),
             Screen::Error(message) => {
                 ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
                 rect(8, 56, ui::WIDTH - 16, 40, SELECTED);
@@ -477,7 +902,11 @@ impl<'a> App<'a> {
                 if let Some(work) = self.memory.workspace() {
                     table_view::draw(work, expr, self.interval.as_bytes(), column);
                 }
-                ui::help("<> : colonne", "EXE : courbe", "Var : bornes");
+                let right = match self.question() {
+                    Question::Inequality => "Retour : solutions",
+                    _ => "Var : bornes",
+                };
+                ui::help("<> : colonne", "EXE : courbe", right);
             }
             &Screen::Curve(column) => {
                 if let Some(work) = self.memory.workspace() {
@@ -490,7 +919,11 @@ impl<'a> App<'a> {
 
     fn draw_curve_help(&self) {
         let left = if self.view.free.is_some() { "OK : points" } else { "OK : libre" };
-        let right = if self.view.moved { "Retour : tout" } else { "EXE : tableau" };
+        let right = match self.view.tangent {
+            _ if self.view.moved => "Retour : tout",
+            Some(_) => "EXE : équation",
+            None => "EXE : tableau",
+        };
         ui::help(left, "+/- : zoom", right);
     }
 
@@ -503,29 +936,33 @@ impl<'a> App<'a> {
         }
         ui::field(&self.expr, 41, !self.choosing);
         small("Que veux-tu savoir ?", 10, 84, MUTED, BACKGROUND);
+        small_right("i : complexes", ui::WIDTH - 10, 84, MUTED, BACKGROUND);
         for (i, tile) in TILES.iter().enumerate() {
             let selected = self.choosing && i == self.tile;
-            let (x, y) = (8 + i as i32 % 2 * 154, 103 + i as i32 / 2 * 38);
+            let (x, y) = (8 + i as i32 % 2 * 154, 102 + i as i32 / 2 * 30);
             let bg = if selected { SELECTED } else { PANEL };
             let hint = if selected { ui::ACCENT } else { MUTED };
-            rect(x, y, 150, 34, bg);
-            frame(x, y, 150, 34, if selected { ui::ACCENT } else { ui::LINE });
+            rect(x, y, 150, 27, bg);
+            frame(x, y, 150, 27, if selected { ui::ACCENT } else { ui::LINE });
             if selected {
-                frame(x + 1, y + 1, 148, 32, ui::ACCENT);
+                frame(x + 1, y + 1, 148, 25, ui::ACCENT);
             }
-            small(tile.name, x + 8, y + 10, TEXT, bg);
-            small_right(tile.hint, x + 142, y + 10, hint, bg);
+            // Pendant la saisie, un chiffre s'écrit dans f(x).
+            if self.choosing {
+                let number = [b'1' + i as u8];
+                small(core::str::from_utf8(&number).unwrap_or(""), x + 7, y + 6, ui::ACCENT, bg);
+            }
+            small(tile.name, x + 20, y + 6, TEXT, bg);
+            small_right(tile.hint, x + 142, y + 6, hint, bg);
             if tile.question == Question::Study(Kind::Variation) {
-                ui::arrow(x + 112, y + 21, x + 122, y + 11, 5, hint);
-                ui::arrow(x + 128, y + 11, x + 138, y + 21, 5, hint);
+                ui::arrow(x + 112, y + 17, x + 122, y + 7, 5, hint);
+                ui::arrow(x + 128, y + 7, x + 138, y + 17, 5, hint);
             }
         }
         if self.choosing {
-            ui::help("EXE : ouvrir", "", "Retour : modifier f(x)");
+            ui::help("EXE ou 1-8 : ouvrir", "", "Retour : modifier f(x)");
         } else if self.can_quit() {
-            let theme = if ui::is_dark() { "clair" } else { "sombre" };
-            ui::help("Outils : thème", "", "Retour : quitter");
-            small(theme, 8 + 15 * SMALL, ui::BOTTOM + 3, MUTED, PANEL);
+            ui::help("shift : aide", "", "Retour : quitter");
         } else {
             ui::help("EXE : choisir", "", "Retour : effacer");
         }
@@ -548,17 +985,105 @@ impl<'a> App<'a> {
 
     fn draw_detail(&self) {
         ui::formula("f(x)=", self.expr.as_bytes(), ui::TOP + 1, 55, ui::WIDTH - 8);
+        if self.question() == Question::Inequality {
+            self.draw_inequality();
+            return;
+        }
         if matches!(self.question(), Question::Study(_)) {
             small("Bornes de l'intervalle, a,b", 10, 58, MUTED, BACKGROUND);
             ui::field(&self.interval, 76, true);
             small("Exemples : 0,5 ou -π,π ou 1,∞", 10, 138, MUTED, BACKGROUND);
             small("Laisse vide pour étudier partout.", 10, 156, MUTED, BACKGROUND);
         } else {
-            small("x tend vers", 10, 58, MUTED, BACKGROUND);
+            small(self.point_label(), 10, 58, MUTED, BACKGROUND);
             ui::field(&self.point, 76, true);
         }
-        small("La touche Var écrit ∞.", 10, 120, MUTED, BACKGROUND);
+        if self.question() != Question::Tangent {
+            small("La touche Var écrit ∞.", 10, 120, MUTED, BACKGROUND);
+        }
         ui::help("EXE : calculer", "", "Retour : annuler");
+    }
+
+    /// Sous le champ, un mode d'emploi ou ce qui empêche le calcul.
+    fn draw_complex(&self, message: &str) {
+        small("z =", 10, 25, MUTED, BACKGROUND);
+        ui::field(&self.complex, 41, true);
+        if message.is_empty() {
+            rect(8, 92, ui::WIDTH - 16, 30, BACKGROUND);
+            small("Exemples : (1+2i)(3-i)", 10, 92, MUTED, BACKGROUND);
+        } else {
+            rect(8, 92, ui::WIDTH - 16, 30, ui::DOWN_TINT);
+            rect(8, 92, 4, 30, ui::DOWN);
+            small(message, 18, 100, TEXT, ui::DOWN_TINT);
+        }
+        let lines = [
+            "On obtient le calcul détaillé,",
+            "le conjugué, le module, l'argument",
+            "et les formes algébrique,",
+            "trigonométrique et exponentielle.",
+        ];
+        for (i, line) in lines.into_iter().enumerate() {
+            small(line, 10, 134 + 18 * i as i32, MUTED, BACKGROUND);
+        }
+        let back = if self.complex.is_empty() { "Retour : fermer" } else { "Retour : effacer" };
+        ui::help("EXE : calculer", "", back);
+    }
+
+    /// Le champ, une flèche sous la faute, puis l'explication.
+    fn draw_mistake(&self, field: Field, message: &str) {
+        let label = match field {
+            Field::Function => "f(x) =",
+            Field::Point => self.point_label(),
+            Field::Interval => "Bornes de l'intervalle, a,b",
+            Field::Bounds => "Bornes de l'intégrale, a,b",
+            Field::Right => "Second membre",
+            Field::Complex => "z =",
+        };
+        small(label, 10, 25, MUTED, BACKGROUND);
+        const TOP: i32 = 41;
+        let x = match field {
+            Field::Function => ui::field(&self.expr, TOP, true),
+            Field::Point => ui::field(&self.point, TOP, true),
+            Field::Interval => ui::field(&self.interval, TOP, true),
+            Field::Bounds => ui::field(&self.bounds, TOP, true),
+            Field::Right => ui::field(&self.right, TOP, true),
+            Field::Complex => ui::field(&self.complex, TOP, true),
+        };
+        ui::arrow(x, 98, x, 80, 7, ui::DOWN);
+        rect(8, 104, ui::WIDTH - 16, 30, ui::DOWN_TINT);
+        rect(8, 104, 4, 30, ui::DOWN);
+        small(message, 18, 112, TEXT, ui::DOWN_TINT);
+        ui::help("EXE : corriger", "", "");
+    }
+
+    fn point_label(&self) -> &'static str {
+        match self.question() {
+            Question::Tangent => "Tangente au point d'abscisse a =",
+            _ => "x tend vers",
+        }
+    }
+
+    fn draw_inequality(&self) {
+        small("f(x)", 10, 66, TEXT, BACKGROUND);
+        for (i, relation) in Relation::ALL.into_iter().enumerate() {
+            let x = 48 + i as i32 * 36;
+            let selected = i == self.relation;
+            let bg = if selected { SELECTED } else { PANEL };
+            rect(x, 60, 30, 26, bg);
+            frame(x, 60, 30, 26, if selected { ui::ACCENT } else { ui::LINE });
+            let symbol = match relation {
+                Relation::Less => "<",
+                Relation::LessOrEqual => "≤",
+                Relation::Greater => ">",
+                Relation::GreaterOrEqual => "≥",
+            };
+            ui::text(symbol, x + 10, 64, true, TEXT, bg);
+        }
+        small("Haut ou Bas", 198, 66, MUTED, BACKGROUND);
+        small("Second membre, avec ou sans x", 10, 98, MUTED, BACKGROUND);
+        ui::field(&self.right, 116, true);
+        small("Laisse vide pour comparer à 0.", 10, 160, MUTED, BACKGROUND);
+        ui::help("EXE : résoudre", "", "Retour : annuler");
     }
 
     fn draw_answer(&self, answer: &[u8]) {
@@ -581,12 +1106,82 @@ impl<'a> App<'a> {
         } else {
             ui::paragraph(answer, 86, 168, PANEL);
         }
+        let Some(work) = self.memory.current() else { return };
+        if task == Task::Solve && !work.complex_roots.is_empty() {
+            small("Dans les complexes, x =", 16, 112, MUTED, PANEL);
+            ui::paragraph(work.complex_roots.as_bytes(), 130, 170, PANEL);
+        }
+    }
+
+    fn draw_no_answer(&self) {
+        let Question::Ask(task) = self.question() else { return };
+        if self.has_integral() {
+            small("À la place, EXE donne une valeur", 16, 142, MUTED, BACKGROUND);
+            small("approchée de l'intégrale de f entre", 16, 160, MUTED, BACKGROUND);
+            small("deux nombres.", 16, 178, MUTED, BACKGROUND);
+        }
+        if self.impossible && task == Task::Primitive {
+            let lines = [
+                "Elle existe, mais ne s'écrit pas avec",
+                "les fonctions usuelles : ln, exp, sin,",
+                "cos, racines, puissances...",
+            ];
+            rect(8, 56, ui::WIDTH - 16, 70, SELECTED);
+            for (i, line) in lines.into_iter().enumerate() {
+                small(line, 16, 66 + 18 * i as i32, TEXT, SELECTED);
+            }
+            return;
+        }
+        let message = match task {
+            Task::Derive => "Je n'ai pas trouvé la dérivée.",
+            Task::Primitive => "Je n'ai pas trouvé de primitive.",
+            Task::Solve => "Je n'ai pas trouvé les solutions.",
+            Task::Limit => "Je n'ai pas trouvé la limite.",
+        };
+        rect(8, 56, ui::WIDTH - 16, 40, SELECTED);
+        small(message, 16, 69, TEXT, SELECTED);
+    }
+
+    fn draw_bounds(&self) {
+        ui::formula("f(x)=", self.expr.as_bytes(), ui::TOP + 1, 55, ui::WIDTH - 8);
+        small("Bornes de l'intégrale, a,b", 10, 58, MUTED, BACKGROUND);
+        ui::field(&self.bounds, 76, true);
+        small("Exemples : 0,1 ou -1,π/4", 10, 120, MUTED, BACKGROUND);
+        small("f doit être définie entre a et b.", 10, 138, MUTED, BACKGROUND);
+        ui::help("EXE : calculer", "", "Retour : annuler");
+    }
+
+    fn draw_integral(&self, value: &Result<Text<16>, &'static str>) {
+        ui::formula("f(x)=", self.expr.as_bytes(), ui::TOP + 1, 55, ui::WIDTH - 8);
+        rect(8, 56, ui::WIDTH - 16, 116, PANEL);
+        frame(8, 56, ui::WIDTH - 16, 116, ui::LINE);
+        small("Intégrale de f entre", 16, 64, MUTED, PANEL);
+        let bounds = self.bounds.as_bytes();
+        let comma = bounds.iter().position(|&c| c == b',').unwrap_or(0);
+        let end = ui::math(&bounds[..comma], 16, 84, false, TEXT, PANEL);
+        let end = small(" et ", end, 84, MUTED, PANEL);
+        ui::math(bounds.get(comma + 1..).unwrap_or(b""), end, 84, false, TEXT, PANEL);
+        let (message, color, tint) = match value {
+            Ok(value) => {
+                let mut text = Text::<17>::new();
+                text.push(b"~");
+                text.push(value.as_bytes());
+                ui::paragraph(text.as_bytes(), 116, 168, PANEL);
+                ("Valeur approchée, sans l'IA", ui::UP, ui::UP_TINT)
+            }
+            Err(message) => (*message, ui::DOWN, ui::DOWN_TINT),
+        };
+        rect(8, 180, ui::WIDTH - 16, 32, tint);
+        rect(8, 180, 4, 32, color);
+        small(message, 20, 189, color, tint);
+        ui::help("Var : bornes", "", "Retour : fermer");
     }
 
     fn draw_result_help(&self, has_steps: bool) {
         let detail = match self.question() {
-            Question::Ask(Task::Limit) => "Var : point",
+            Question::Ask(Task::Limit) | Question::Tangent => "Var : point",
             Question::Study(_) => "Var : bornes",
+            Question::Inequality => "Var : modifier",
             _ => "",
         };
         let steps = if has_steps { "EXE : étapes" } else { "" };
@@ -596,13 +1191,41 @@ impl<'a> App<'a> {
     }
 }
 
+/// Le tableau, sur sa première colonne remarquable.
+fn table_screen(work: &Workspace) -> Screen {
+    let mut columns = work.table().columns().iter();
+    Screen::Table(columns.position(|c| c.mark != Mark::Plain).unwrap_or(0))
+}
+
+/// Aide des touches, sur un seul écran.
+fn draw_keys() {
+    const GROUP: i32 = 50;
+    ui::clear();
+    ui::title("Aide");
+    for (group, lines) in HELP.chunks(3).enumerate() {
+        let top = ui::TOP + 1 + GROUP * group as i32;
+        let bg = if group % 2 == 0 { PANEL } else { BACKGROUND };
+        rect(0, top, ui::WIDTH, GROUP, bg);
+        for (i, &(key, effect)) in lines.iter().enumerate() {
+            let y = top + 2 + 16 * i as i32;
+            small(key, 10, y, ui::ACCENT, bg);
+            let end = small(effect, 80, y, TEXT, bg);
+            if effect.ends_with("thème ") {
+                small(if ui::is_dark() { "clair" } else { "sombre" }, end, y, TEXT, bg);
+            }
+        }
+    }
+    ui::help("", "Une touche pour fermer", "");
+}
+
 /// Bandeau sous la réponse : peut-on s'y fier ?
 fn draw_verdict(verdict: Verdict) {
     let (message, color, tint) = match verdict {
         Verdict::Exact => ("Calculée et vérifiée, sans l'IA", ui::UP, ui::UP_TINT),
         Verdict::Rounded => ("Valeurs arrondies, sans l'IA", ui::UP, ui::UP_TINT),
         Verdict::Right => ("Réponse vérifiée par le calcul", ui::UP, ui::UP_TINT),
-        Verdict::Wrong => ("Réponse fausse, ne t'y fie pas", ui::DOWN, ui::DOWN_TINT),
+        // Jamais affichée : voir `Screen::NoAnswer`.
+        Verdict::Wrong => return,
         Verdict::Missing => ("Incomplet : il manque une solution", ui::DOWN, ui::DOWN_TINT),
         Verdict::Unsure => ("Non vérifiée : l'IA peut se tromper", TEXT, SELECTED),
     };

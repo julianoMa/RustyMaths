@@ -22,6 +22,10 @@ impl<const N: usize> Input<N> {
         self.cursor
     }
 
+    pub fn move_to(&mut self, at: usize) {
+        self.cursor = at.min(self.text.len());
+    }
+
     pub fn left(&mut self) {
         self.cursor = pretty::previous(self.as_bytes(), self.cursor);
     }
