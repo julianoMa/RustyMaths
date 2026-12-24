@@ -6,7 +6,7 @@
 
 **Une petite IA de maths qui tourne directement sur ta calculatrice NumWorks, sans Internet.**
 
-[![Compilation](https://github.com/julianoMa/RustyMaths/actions/workflows/compiler.yml/badge.svg?branch=main)](https://github.com/julianoMa/RustyMaths/actions/workflows/compiler.yml?query=branch%3Amain)
+[![Compilation](https://github.com/julianoMa/RustyMaths/actions/workflows/compiler.yml/badge.svg?branch=stable)](https://github.com/julianoMa/RustyMaths/actions/workflows/compiler.yml?query=branch%3Astable)
 ![NumWorks N0110, N0115 et N0120](https://img.shields.io/badge/NumWorks-N0110%20%7C%20N0115%20%7C%20N0120-FFB734)
 ![Écrit en Rust](https://img.shields.io/badge/Rust-B7410E?logo=rust&logoColor=white)
 ![Fonctionne hors ligne](https://img.shields.io/badge/hors%20ligne-100%20%25-2EA44F)
@@ -50,7 +50,7 @@ télécharge `rustymaths.nwa` dans la version la plus récente.
 Tu peux prendre le fichier compilé automatiquement par GitHub. Il faut être connecté à
 un compte GitHub (gratuit).
 
-1. Ouvre la [liste des compilations réussies](https://github.com/julianoMa/RustyMaths/actions/workflows/compiler.yml?query=branch%3Amain+is%3Asuccess).
+1. Ouvre la [liste des compilations réussies](https://github.com/julianoMa/RustyMaths/actions/workflows/compiler.yml?query=branch%3Astable+is%3Asuccess).
 2. Clique sur la première de la liste.
 3. En bas de la page, dans `Artifacts`, clique sur `rustymaths.nwa`.
 
