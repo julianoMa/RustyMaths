@@ -1,94 +1,134 @@
+<div align="center">
+
+<img src="assets/icon.png" width="110" alt="Le crabe de RustyMaths">
+
 # RustyMaths
 
-Portage en Rust de MathLM, application NumWorks qui dérive, intègre, résout et
-calcule des limites avec un petit transformer embarqué. Elle dresse aussi les
-tableaux de signe et de variation, par un calcul classique. Le portage part du code C
-reconstruit depuis `mathlm.nwa` ; les poids du modèle sont inchangés.
+**Une petite IA de maths qui tourne directement sur ta calculatrice NumWorks, sans Internet.**
 
-![Le crabe de RustyMaths](assets/icon.png)
+[![Compilation](https://github.com/julianoMa/RustyMaths/actions/workflows/compiler.yml/badge.svg?branch=main)](https://github.com/julianoMa/RustyMaths/actions/workflows/compiler.yml?query=branch%3Amain)
+![NumWorks N0110, N0115 et N0120](https://img.shields.io/badge/NumWorks-N0110%20%7C%20N0115%20%7C%20N0120-FFB734)
+![Écrit en Rust](https://img.shields.io/badge/Rust-B7410E?logo=rust&logoColor=white)
+![Fonctionne hors ligne](https://img.shields.io/badge/hors%20ligne-100%20%25-2EA44F)
 
-## Compiler
+[![Télécharger rustymaths.nwa](https://img.shields.io/badge/T%C3%A9l%C3%A9charger-rustymaths.nwa-B7410E?style=for-the-badge)](#1-télécharger-lapplication)
 
-Il faut Rust et Node.js (`nwlink` est récupéré par `npx`).
+</div>
 
-    rustup target add thumbv7em-none-eabihf
-    cargo build --release
+Tape une fonction, choisis une question, et RustyMaths te donne :
 
-L'application est `target/thumbv7em-none-eabihf/release/rustymaths`. C'est
-directement un fichier `.nwa` : il suffit de le renommer pour le partager.
+- sa **dérivée**, une **primitive**, les solutions de **f(x) = 0** ou une **limite** ;
+- son **tableau de signe** ou son **tableau de variation**, avec les valeurs ;
+- sa **courbe**, avec les points importants.
 
-`discard.ld` retire du fichier le débogage et le bitcode : l'application pèse
-moins de 2,5 Mo.
+| Choisir une question | Tableau de variation |
+| :---: | :---: |
+| ![Écran d'accueil avec la grille de questions](docs/accueil.png) | ![Tableau de variation de x³-3x+1](docs/variations.png) |
+| **Courbe** | **Tableau de signe** |
+| ![Courbe de x³-3x+1](docs/courbe.png) | ![Tableau de signe de x²-5x+6](docs/signe.png) |
 
-GitHub compile aussi l'application à chaque pull request et à chaque changement de
-`main`. Dans l'onglet `Actions`, ouvrez la dernière exécution de `Compiler` et
-téléchargez `rustymaths.nwa` en bas de la page (il faut être connecté à GitHub).
+## Installation
 
-Publier une release lance aussi la compilation, et `rustymaths.nwa` est ajouté aux
-fichiers de la release.
+### Ce qu'il te faut
 
-## Installer sur la calculatrice
+- Une calculatrice NumWorks **N0110, N0115 ou N0120**. Le modèle est écrit dans
+  `Paramètres` > `À propos`. La N0100 n'est pas compatible.
+- Un ordinateur avec **Google Chrome** ou **Microsoft Edge**. Firefox, Safari et les
+  téléphones ne peuvent pas installer d'application sur la calculatrice.
+- Un câble USB qui transmet les données, comme celui fourni avec la calculatrice.
 
-Branchez la calculatrice en USB, puis :
+> [!WARNING]
+> **Sauvegarde tes scripts Python avant de commencer.** Une version précédente pouvait
+> réinitialiser la calculatrice quand on quittait l'application. Une correction a été
+> faite, mais elle n'est pas encore confirmée sur une vraie calculatrice.
 
-    cargo run --release
+### 1. Télécharger l'application
 
-**Attention : cette commande remplace les applications déjà installées.**
+Ouvre la [page des versions](https://github.com/julianoMa/RustyMaths/releases) et
+télécharge `rustymaths.nwa` dans la version la plus récente.
+
+<details>
+<summary>Aucune version sur la page ?</summary>
+
+<br>
+
+Tu peux prendre le fichier compilé automatiquement par GitHub. Il faut être connecté à
+un compte GitHub (gratuit).
+
+1. Ouvre la [liste des compilations réussies](https://github.com/julianoMa/RustyMaths/actions/workflows/compiler.yml?query=branch%3Amain+is%3Asuccess).
+2. Clique sur la première de la liste.
+3. En bas de la page, dans `Artifacts`, clique sur `rustymaths.nwa`.
+
+</details>
+
+### 2. L'envoyer sur la calculatrice
+
+1. Branche la calculatrice à l'ordinateur et allume-la.
+2. Avec Chrome ou Edge, ouvre **[my.numworks.com/apps](https://my.numworks.com/apps)**,
+   le site officiel de NumWorks.
+3. Connecte la calculatrice depuis la page, puis choisis-la dans la fenêtre du navigateur.
+4. Ajoute le fichier `rustymaths.nwa`.
+5. Lance l'installation et attends la fin avant de débrancher.
+
+> [!IMPORTANT]
+> L'installation **remplace les applications déjà ajoutées**. Pour les garder,
+> sélectionne aussi leurs fichiers `.nwa` à l'étape 4.
+
+### 3. L'ouvrir
+
+RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est prêt !
 
 ## Utilisation
 
-Tapez f(x), puis EXE, et choisissez une question dans la grille : dérivée,
-primitive, équation f(x) = 0, limite, signe ou variations. Les flèches gauche et
-droite déplacent le curseur dans l'expression. Retour revient en arrière, et une
-touche de saisie reprend l'expression depuis n'importe quel résultat.
+1. Tape ta fonction, par exemple `x^3-3x+1`, puis appuie sur `EXE`.
+2. Choisis une question avec les flèches, puis appuie sur `EXE`.
+3. Appuie sur `Retour` pour revenir en arrière.
 
-## Tableaux de signe et de variation
+| Touche | Dans un tableau ou sur une courbe |
+| --- | --- |
+| `←` `→` | Passer d'une valeur à l'autre |
+| `EXE` | Passer du tableau à la courbe, et inversement |
+| `Var` | Choisir l'intervalle : `0,5`, `-π,π` ou `1,∞` |
 
-Les flèches gauche et droite choisissent une colonne : ses valeurs exactes et
-arrondies s'affichent en dessous. EXE passe du tableau à la courbe et inversement.
-Var règle l'intervalle, vide au départ : `0,5`, `-π,π` ou `1,∞` (touche Var pour `∞`).
+<details>
+<summary>Lire les tableaux et écrire les fonctions</summary>
 
-- `≈` annonce une valeur arrondie, `?` une limite que l'application n'a pas
-  trouvée, une double barre un point où la fonction n'est pas définie (ou pas
-  dérivable, sur la ligne de f').
-- Avec sin, cos ou tan (en radians), l'étude se fait sur [0 ; 2π] si
-  l'intervalle est vide.
-- `log` est le logarithme décimal, et `1/2x` se lit `1/(2x)`, comme sur la
-  calculatrice.
-- Les zéros des polynômes (jusqu'au degré 12) sont tous trouvés. Pour les autres
-  fonctions, la recherche se fait par balayage : deux zéros très proches peuvent
-  lui échapper.
+<br>
 
-## Tester sur ordinateur
+- `≈` annonce une valeur arrondie.
+- `?` annonce une limite que l'application n'a pas trouvée.
+- Une double barre marque un point où la fonction n'est pas définie, ou pas dérivable
+  sur la ligne de f'.
+- Les angles sont en radians. Avec sin, cos ou tan, l'étude se fait sur [0 ; 2π] si tu
+  ne choisis pas d'intervalle.
+- `log` est le logarithme décimal, et `1/2x` se lit `1/(2x)`.
+- Pendant la saisie d'un intervalle ou d'une limite, la touche `Var` écrit `∞`.
 
-Le moteur ne dépend pas de la calculatrice. Indiquez la cible de votre machine
-(`rustc -vV`, ligne `host`) :
+</details>
 
-    cargo test --release --target x86_64-unknown-linux-gnu
+## Peut-on se fier aux réponses ?
 
-## Organisation
+- **Dérivée, primitive, équation et limite** viennent de l'IA, qui **se trompe parfois**.
+  Par exemple, sa dérivée de `exp(x^2)` est fausse. Vérifie toujours le résultat.
+- **Les tableaux et la courbe** sont calculés sans l'IA. Ils sont plus fiables, mais
+  deux zéros très proches peuvent échapper à la recherche quand la fonction n'est pas
+  un polynôme.
 
-- `src/model.rs` : le transformer (poids int4/int3, cache KV en int4)
-- `src/tokenizer.rs`, `src/query.rs` : tokens, prompt et décodage
-- `src/math.rs` : exp, sin, cos, puissance et demi-précision
-- `src/study.rs` : tableaux de signe et de variation, zéros et limites
-- `src/expr.rs` : lecture, dérivation et évaluation des expressions
-- `src/num.rs`, `src/label.rs` : nombres avec marge d'erreur, écriture exacte
-- `src/memory.rs` : mémoire partagée entre le modèle et les tableaux
-- `src/pretty.rs`, `src/input.rs` : écriture mathématique, champ de saisie
-- `src/app.rs` : clavier et enchaînement des écrans
-- `src/table_view.rs`, `src/curve_view.rs`, `src/ui.rs` : dessin
-- `src/eadk.rs` : appels système de la calculatrice
-- `assets/icon.png` : icône en pixel art, 55 x 56
+## En cas de problème
 
-## Différences avec le C
+**La calculatrice n'est pas détectée.** Vérifie que tu utilises Chrome ou Edge, ferme les
+autres onglets ouverts sur le site de NumWorks et essaie un autre câble USB.
 
-- Le nom, le titre et l'icône.
-- Les tableaux de signe et de variation, la courbe et toute l'interface.
-- Un fichier de poids tronqué est refusé, alors que le C ne vérifiait que la
-  signature.
-- Un token hors vocabulaire (`_`, impossible à saisir) est refusé au lieu de lire
-  hors des poids.
+**L'application a disparu.** Le mode examen et certaines réinitialisations masquent ou
+suppriment les applications ajoutées. Il suffit de la réinstaller.
 
-Le modèle se trompe parfois : il donne `exp(x)+x*exp(x)` pour la dérivée de
-`exp(x^2)`. Ces erreurs viennent des poids, donc de l'original.
+**Autre chose ?** [Ouvre une issue](https://github.com/julianoMa/RustyMaths/issues/new) en
+indiquant le modèle de ta calculatrice et sa version, écrits dans `Paramètres` > `À propos`.
+
+## Pour les développeurs
+
+Compilation, tests et organisation du code sont expliqués dans
+[docs/DEVELOPPEMENT.md](docs/DEVELOPPEMENT.md).
+
+RustyMaths est un portage en Rust de MathLM. C'est un projet indépendant, sans lien avec
+l'entreprise NumWorks.
