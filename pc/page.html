@@ -29,9 +29,10 @@
   }
   #erreur button { padding: 8px 16px; background: #b03a10; }
   #clavier button {
-    grid-column: span 6; height: 46px; margin: 0 3px; padding: 0; line-height: 1.15;
+    grid-column: span 6; height: 46px; margin: 0 3px; padding: 0; font-size: 15px; line-height: 1.15;
   }
   #clavier .six { grid-column: span 5; }
+  #clavier .long { font-size: 13px; }
   #clavier .dix { grid-column: span 10; }
   #clavier .chiffre { background: #46506e; }
   #clavier .exe { background: #b03a10; }
@@ -56,13 +57,13 @@ const INFO = "Tape avec ton clavier ou clique sur les touches. Sous chaque touch
 
 // Numéro de la touche (voir src/eadk.rs), nom, touches du PC, aide, style.
 const TOUCHES = [
-  [0, "←", ["ArrowLeft"], "←", "six"], [1, "↑", ["ArrowUp"], "↑", "six"],
-  [2, "↓", ["ArrowDown"], "↓", "six"], [3, "→", ["ArrowRight"], "→", "six"],
-  [4, "OK", ["o", " "], "O", "six"], [5, "Retour", ["Escape"], "Échap", "six"],
+  [0, "←", ["ArrowLeft"], "", "six"], [1, "↑", ["ArrowUp"], "", "six"],
+  [2, "↓", ["ArrowDown"], "", "six"], [3, "→", ["ArrowRight"], "", "six"],
+  [4, "OK", ["o", " "], "O", "six"], [5, "Retour", ["Escape"], "Échap", "six long"],
   [14, "x", ["x"], "X"], [15, "Var", ["v"], "V"], [16, "Outils", ["b"], "B"],
-  [17, "Effacer", ["Backspace"], "⌫"], [6, "Home", [], "clic"],
+  [17, "Effacer", ["Backspace"], "⌫", "long"], [6, "Home", [], "clic"],
   [18, "exp", ["e"], "E"], [19, "ln", ["l"], "L"], [20, "log", ["g"], "G"],
-  [22, ",", [",", ";"], ","], [23, "xʸ", ["^"], "^"],
+  [22, ",", [",", ";"], ""], [23, "xʸ", ["^"], "^"],
   [24, "sin", ["s"], "S", "six"], [25, "cos", ["c"], "C", "six"], [26, "tan", ["t"], "T", "six"],
   [27, "π", ["p"], "P", "six"], [28, "√", ["r"], "R", "six"], [29, "x²", ["²"], "²", "six"],
   [30, "7", ["7"], "", "chiffre"], [31, "8", ["8"], "", "chiffre"], [32, "9", ["9"], "", "chiffre"],
