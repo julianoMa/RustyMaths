@@ -33,15 +33,15 @@ pub enum Error {
 }
 
 impl Error {
-    pub fn message(self) -> &'static [u8] {
+    pub fn message(self) -> &'static str {
         match self {
-            Error::Syntax => b"Expression incorrecte",
-            Error::Interval => b"Intervalle incorrect. Exemple : 0,2pi",
-            Error::TooLong => b"Expression trop longue",
-            Error::TooMany => b"Trop de valeurs : reduire l'intervalle",
-            Error::Undefined => b"Fonction non definie sur l'intervalle",
-            Error::Periodic => b"Bornes finies requises avec sin, cos, tan",
-            Error::Unsure => b"Je n'arrive pas a etudier cette fonction",
+            Error::Syntax => "Expression incorrecte",
+            Error::Interval => "Intervalle incorrect",
+            Error::TooLong => "Expression trop longue",
+            Error::TooMany => "Trop de valeurs : réduis l'intervalle",
+            Error::Undefined => "Fonction non définie sur l'intervalle",
+            Error::Periodic => "Bornes finies requises avec sin, cos, tan",
+            Error::Unsure => "Je n'arrive pas à étudier cette fonction",
         }
     }
 }
@@ -70,6 +70,8 @@ pub enum Mark {
 #[derive(Clone, Copy, Debug)]
 pub struct Column {
     pub x: Value,
+    /// Abscisse, éventuellement infinie, pour placer la colonne sur la courbe.
+    pub at: f64,
     pub mark: Mark,
     /// f(x), ou `None` si f n'y est pas définie.
     pub value: Value,
@@ -119,6 +121,8 @@ pub struct Workspace {
     exprs: Exprs,
     limits: [Limit; crate::expr::MAX_NODES],
     table: Table,
+    /// La fonction étudiée.
+    root: Id,
 }
 
 /// Abscisse et incertitude.
@@ -177,6 +181,7 @@ impl Workspace {
     pub fn init(slot: &mut MaybeUninit<Self>) -> &mut Self {
         const EMPTY: Column = Column {
             x: Value::None,
+            at: 0.0,
             mark: Mark::Plain,
             value: Value::None,
             left: Value::None,
@@ -197,6 +202,7 @@ impl Workspace {
             addr_of_mut!((*p).table.kind).write(Kind::Sign);
             addr_of_mut!((*p).table.restricted).write(false);
             addr_of_mut!((*p).table.len).write(0);
+            addr_of_mut!((*p).root).write(0);
             &mut *p
         }
     }
@@ -211,6 +217,7 @@ impl Workspace {
         self.table.len = 0;
         self.table.kind = kind;
         let f = self.exprs.parse(expr).map_err(|_| Error::Syntax)?;
+        self.root = f;
         let simple = self.exprs.simplify(f);
         let target = match kind {
             Kind::Sign => simple,
@@ -233,6 +240,12 @@ impl Workspace {
         self.zeros(target, lo, hi, &mut points)?;
         self.check_size()?;
         self.fill(f, target, lo, hi, &points)
+    }
+
+    /// Valeur en `x` de la dernière fonction étudiée, si elle y est définie.
+    pub fn value_at(&mut self, x: f64) -> Option<f64> {
+        let y = self.exprs.eval(self.root, Num::new(x, 0.0));
+        (y.is_defined() && y.value().is_finite()).then(|| y.value())
     }
 
     fn check_size(&self) -> Result<(), Error> {
@@ -647,6 +660,7 @@ impl Workspace {
                 f64::NEG_INFINITY => Value::MinusInfinity,
                 _ => Value::Number(Label::new(p.num())),
             },
+            at: p.x,
             mark,
             value: match value.is_known() {
                 true => Value::Number(Label::new(value)),

@@ -8,9 +8,13 @@
 #[cfg(target_os = "none")]
 mod app;
 #[cfg(target_os = "none")]
+mod curve_view;
+#[cfg(target_os = "none")]
 mod eadk;
 #[cfg(target_os = "none")]
 mod table_view;
+#[cfg(target_os = "none")]
+mod ui;
 
 #[cfg(not(target_os = "none"))]
 fn main() {}
