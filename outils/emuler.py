@@ -71,8 +71,8 @@ SESSIONS = [
     "xp9-xp7+3xp5-x+1!vv>!>>!=====",
 ]
 
-# Une primitive par l'IA, un tableau de variation et sa courbe.
-SPEEDS = ["x!>!====", "sx)+x!vv>!!====="]
+# Une primitive par l'IA, un tableau et sa courbe, puis la même avec 8 flèches.
+SPEEDS = ["x!>!====", "sx)+x!vv>!!=====", "sx)+x!vv>!!>>>><<<<====="]
 
 
 class Calculator:

@@ -1,5 +1,5 @@
 //! Courbe de la fonction étudiée, en plein écran ou sous un tableau de signe.
-use rustymaths::study::{Column, Kind, Mark, Table, Value, Workspace, Zone};
+use rustymaths::study::{Column, Kind, Mark, Table, Trace, Value, Workspace, Zone};
 
 use crate::eadk::Color;
 use crate::table_view;
@@ -31,65 +31,37 @@ pub fn window(table: &Table) -> (f64, f64) {
     )
 }
 
-/// Une ordonnée par colonne de pixels, et le cadrage vertical.
+/// Cadrage d'une courbe, dont les points sont dans `Workspace::traces`.
 pub struct Samples {
     area: Area,
-    /// NaN là où la fonction n'est pas définie.
-    values: [f32; WIDTH as usize],
+    trace: usize,
     low: f32,
     high: f32,
 }
 
-impl Samples {
-    /// `x_at` donne l'abscisse d'un pixel, si la courbe y passe.
-    pub fn new(work: &mut Workspace, area: Area, x_at: impl Fn(i32) -> Option<f64>) -> Self {
-        let mut values = [f32::NAN; WIDTH as usize];
-        for x in area.left..area.right {
-            let y = x_at(x).and_then(|x| work.value_at(x));
-            values[x as usize] = y.map_or(f32::NAN, |y| y as f32);
-        }
+/// Colonnes de pixels à dessiner ; la seconde est exclue.
+pub type Strip = (i32, i32);
 
-        // Le cadrage ignore les valeurs extrêmes, près d'une asymptote par
-        // exemple, mais garde les points du tableau.
-        let mut sorted = values;
-        let mut count = 0;
-        for i in 0..sorted.len() {
-            if sorted[i].is_finite() {
-                sorted[count] = sorted[i];
-                count += 1;
-            }
+/// Rangs dans `Workspace::traces`.
+const FULL: usize = 0;
+pub const SKETCH: usize = 1;
+
+impl Samples {
+    /// `x_at` donne l'abscisse d'un pixel, si la courbe y passe. La courbe n'est
+    /// calculée que si elle ne l'a pas déjà été avec la même colonne `first`.
+    pub fn new(
+        work: &mut Workspace,
+        trace: usize,
+        area: Area,
+        first: usize,
+        x_at: impl Fn(i32) -> Option<f64>,
+    ) -> Self {
+        if work.traces[trace].first != Some(first) {
+            compute(work, trace, area, x_at);
+            work.traces[trace].first = Some(first);
         }
-        let sorted = &mut sorted[..count];
-        let (mut low, mut high) = (0.0, 0.0);
-        if count > 0 {
-            sort(sorted);
-            low = sorted[count / 10];
-            high = sorted[count - 1 - count / 10];
-        }
-        if let Some((bottom, top)) = inner_range(work.table(), area, &values, &x_at) {
-            // Les branches infinies ne doivent pas écraser ce qu'il y a entre
-            // les points du tableau.
-            let margin = (top - bottom) * 1.2;
-            low = low.clamp(bottom - margin, bottom);
-            high = high.clamp(top, top + margin);
-        }
-        for i in 0..work.table().columns().len() {
-            if let Some((_, y)) = marked_point(work, i) {
-                (low, high) = (low.min(y), high.max(y));
-            }
-        }
-        // L'axe des abscisses, s'il n'est pas trop loin.
-        let span = high - low;
-        if work.table().kind == Kind::Sign || (low > 0.0 && low < span) {
-            low = low.min(0.0);
-        }
-        if work.table().kind == Kind::Sign || (high < 0.0 && -high < span) {
-            high = high.max(0.0);
-        }
-        // Une fonction constante, ou presque, n'a pas d'échelle naturelle.
-        let margin = (high - low) * 0.12;
-        let margin = if margin > high.abs().max(low.abs()) * 1e-5 { margin } else { 1.0 };
-        Self { area, values, low: low - margin, high: high + margin }
+        let Trace { low, high, .. } = work.traces[trace];
+        Self { area, trace, low, high }
     }
 
     /// Ordonnée à l'écran, limitée aux bords du cadre.
@@ -103,26 +75,83 @@ impl Samples {
         (self.low..=self.high).contains(&value)
     }
 
-    pub fn draw(&self, table: &Table, x_at: impl Fn(i32) -> Option<f64>) {
+    /// Trace la courbe entre les colonnes de pixels `from` et `to` (exclue).
+    pub fn draw(&self, work: &Workspace, (from, to): Strip, x_at: impl Fn(i32) -> Option<f64>) {
+        let table = work.table();
+        let values = &work.traces[self.trace].values;
         let mut previous: Option<(f64, f32)> = None;
-        for x in self.area.left..self.area.right {
-            let y = self.values[x as usize];
+        // Le trait de la colonne précédente déborde d'un pixel, et part lui-même du
+        // point d'avant.
+        for x in (from - 2).max(self.area.left)..to.min(self.area.right) {
+            let y = values[x as usize];
             let Some(at) = x_at(x).filter(|_| y.is_finite()) else {
                 previous = None;
                 continue;
             };
             // Pas de trait à travers une asymptote.
-            let (before, from) = previous.filter(|p| !is_broken(table, p.0, at)).unwrap_or((at, y));
+            let (before, start) =
+                previous.filter(|p| !is_broken(table, p.0, at)).unwrap_or((at, y));
             previous = Some((at, y));
-            let hidden = (from > self.high && y > self.high) || (from < self.low && y < self.low);
-            if hidden || (from == y && !self.shows(y)) {
+            let hidden = (start > self.high && y > self.high) || (start < self.low && y < self.low);
+            if hidden || (start == y && !self.shows(y)) {
                 continue;
             }
-            let (a, b) = (self.y(from), self.y(y));
+            let (a, b) = (self.y(start), self.y(y));
             let color = color(table, (before + at) / 2.0);
-            rect(x, a.min(b), 2.min(self.area.right - x), (a - b).abs() + 2, color);
+            let (left, right) = (x.max(from), (x + 2).min(self.area.right).min(to));
+            rect(left, a.min(b), right - left, (a - b).abs() + 2, color);
         }
     }
+}
+
+/// Calcule une courbe et son cadrage.
+fn compute(work: &mut Workspace, trace: usize, area: Area, x_at: impl Fn(i32) -> Option<f64>) {
+    work.traces[trace].values.fill(f32::NAN);
+    for x in area.left..area.right {
+        let y = x_at(x).and_then(|x| work.value_at(x));
+        work.traces[trace].values[x as usize] = y.map_or(f32::NAN, |y| y as f32);
+    }
+
+    // Le cadrage ignore les valeurs extrêmes, près d'une asymptote par
+    // exemple, mais garde les points du tableau.
+    let mut count = 0;
+    for &y in work.traces[trace].values.iter().filter(|y| y.is_finite()) {
+        work.sorted[count] = y;
+        count += 1;
+    }
+    let sorted = &mut work.sorted[..count];
+    let (mut low, mut high) = (0.0, 0.0);
+    if count > 0 {
+        sort(sorted);
+        low = sorted[count / 10];
+        high = sorted[count - 1 - count / 10];
+    }
+    if let Some((bottom, top)) = inner_range(work.table(), area, &work.traces[trace].values, &x_at)
+    {
+        // Les branches infinies ne doivent pas écraser ce qu'il y a entre
+        // les points du tableau.
+        let margin = (top - bottom) * 1.2;
+        low = low.clamp(bottom - margin, bottom);
+        high = high.clamp(top, top + margin);
+    }
+    for i in 0..work.table().columns().len() {
+        if let Some((_, y)) = marked_point(work, i) {
+            (low, high) = (low.min(y), high.max(y));
+        }
+    }
+    // L'axe des abscisses, s'il n'est pas trop loin.
+    let span = high - low;
+    if work.table().kind == Kind::Sign || (low > 0.0 && low < span) {
+        low = low.min(0.0);
+    }
+    if work.table().kind == Kind::Sign || (high < 0.0 && -high < span) {
+        high = high.max(0.0);
+    }
+    // Une fonction constante, ou presque, n'a pas d'échelle naturelle.
+    let margin = (high - low) * 0.12;
+    let margin = if margin > high.abs().max(low.abs()) * 1e-5 { margin } else { 1.0 };
+    work.traces[trace].low = low - margin;
+    work.traces[trace].high = high + margin;
 }
 
 /// Tri de Shell : bien moins de code que celui de `core`, et assez rapide ici.
@@ -205,28 +234,65 @@ fn grid(low: f64, high: f64, mut line: impl FnMut(f64)) {
     }
 }
 
+const AREA: Area = Area { left: 0, right: WIDTH, top: 46, bottom: 170 };
+
 /// Courbe entière, avec la colonne `selected` du tableau mise en avant.
 pub fn draw(work: &mut Workspace, expr: &[u8], selected: usize) {
-    const AREA: Area = Area { left: 0, right: WIDTH, top: 46, bottom: 170 };
+    rect(0, ui::TOP, WIDTH, AREA.top - ui::TOP, BACKGROUND);
+    ui::formula("f(x)=", expr, 25, WIDTH - 8);
+    plot(work, selected, (0, WIDTH));
+    rect(0, AREA.bottom, WIDTH, 1, LINE);
+    table_view::draw_detail(work.table(), selected);
+}
+
+/// Passe de la colonne `previous` à `selected` sur une courbe déjà dessinée : seuls
+/// leurs alentours changent.
+pub fn select(work: &mut Workspace, previous: usize, selected: usize) {
+    if previous == selected {
+        return;
+    }
+    let (low, high) = window(work.table());
+    for i in [previous, selected] {
+        let at = work.table().columns()[i].at;
+        if at.is_finite() {
+            let x = to_px(at, low, high);
+            // Un point fait 9 pixels de large.
+            plot(work, selected, ((x - 4).max(0), (x + 5).min(WIDTH)));
+        }
+    }
+    table_view::draw_detail(work.table(), selected);
+}
+
+fn to_px(x: f64, low: f64, high: f64) -> i32 {
+    ((x - low) / ((high - low) / (WIDTH - 1) as f64)) as i32
+}
+
+/// Dessine une bande de la courbe, fond compris.
+fn plot(work: &mut Workspace, selected: usize, strip: Strip) {
+    let (from, to) = strip;
     let (low, high) = window(work.table());
     let scale = (high - low) / (WIDTH - 1) as f64;
     let x_at = |px: i32| Some(low + px as f64 * scale);
-    let to_px = |x: f64| ((x - low) / scale) as i32;
+    let to_px = |x: f64| to_px(x, low, high);
 
-    let samples = Samples::new(work, AREA, x_at);
+    let samples = Samples::new(work, FULL, AREA, 0, x_at);
     let height = AREA.bottom - AREA.top;
+    let vertical = |x: i32, y: i32, height: i32, color: Color| {
+        if (from..to).contains(&x) {
+            rect(x, y, 1, height, color);
+        }
+    };
 
-    rect(0, ui::TOP, WIDTH, AREA.bottom - ui::TOP, BACKGROUND);
-    ui::formula("f(x)=", expr, 25, WIDTH - 8);
-    grid(low, high, |x| rect(to_px(x), AREA.top, 1, height, GRID));
+    rect(from, AREA.top, to - from, height, BACKGROUND);
+    grid(low, high, |x| vertical(to_px(x), AREA.top, height, GRID));
     grid(samples.low as f64, samples.high as f64, |y| {
-        rect(0, samples.y(y as f32), WIDTH, 1, GRID);
+        rect(from, samples.y(y as f32), to - from, 1, GRID);
     });
     if (low..=high).contains(&0.0) {
-        rect(to_px(0.0), AREA.top, 1, height, MUTED);
+        vertical(to_px(0.0), AREA.top, height, MUTED);
     }
     if samples.shows(0.0) {
-        rect(0, samples.y(0.0), WIDTH, 1, MUTED);
+        rect(from, samples.y(0.0), to - from, 1, MUTED);
     }
 
     // Asymptotes verticales, et repère de la colonne choisie.
@@ -235,24 +301,26 @@ pub fn draw(work: &mut Workspace, expr: &[u8], selected: usize) {
         if c.at.is_finite() && (undefined || i == selected) {
             let color = if i == selected { ui::ACCENT } else { MUTED };
             for y in (AREA.top..AREA.bottom).step_by(5) {
-                rect(to_px(c.at).min(WIDTH - 1), y, 1, 2, color);
+                vertical(to_px(c.at).min(WIDTH - 1), y, 2, color);
             }
         }
     }
-    samples.draw(work.table(), x_at);
+    samples.draw(work, strip, x_at);
 
     for i in 0..work.table().columns().len() {
         let c = work.table().columns()[i];
         if c.mark == Mark::Plain || c.at.is_infinite() || i == selected {
             continue;
         }
-        if let Some((x, y)) = marked_point(work, i) {
-            ui::dot(to_px(x), samples.y(y), BACKGROUND, TEXT);
+        let x = to_px(c.at);
+        if x + 4 < from || x - 4 >= to {
+            continue;
+        }
+        if let Some((_, y)) = marked_point(work, i) {
+            ui::dot(x, samples.y(y), BACKGROUND, TEXT, strip);
         }
     }
     if let Some((x, y)) = marked_point(work, selected) {
-        ui::dot(to_px(x), samples.y(y), ui::ACCENT, ui::ACCENT);
+        ui::dot(to_px(x), samples.y(y), ui::ACCENT, ui::ACCENT, strip);
     }
-    rect(0, AREA.bottom, WIDTH, 1, LINE);
-    table_view::draw_detail(work.table(), selected);
 }

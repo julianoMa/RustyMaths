@@ -119,13 +119,32 @@ enum Limit {
     Unknown,
 }
 
-/// Mémoire de travail (environ 50 Ko) : à placer en statique, pas sur la pile.
+/// Points d'une courbe, une ordonnée par colonne de l'écran.
+pub type Curve = [f32; 320];
+
+/// Courbe déjà calculée, pour ne pas la recalculer à chaque touche.
+pub struct Trace {
+    /// NaN là où la fonction n'est pas définie.
+    pub values: Curve,
+    /// Cadrage vertical.
+    pub low: f32,
+    pub high: f32,
+    /// Première colonne du tableau affichée, dont dépend l'échelle ; `None` tant
+    /// que rien n'est calculé.
+    pub first: Option<usize>,
+}
+
+/// Mémoire de travail (environ 70 Ko) : à placer en statique, pas sur la pile.
 pub struct Workspace {
     exprs: Exprs,
     limits: [Limit; crate::expr::MAX_NODES],
     table: Table,
     /// La fonction étudiée.
     root: Id,
+    /// La courbe en plein écran, puis celle sous le tableau.
+    pub traces: [Trace; 2],
+    /// Pour trier les ordonnées, trop nombreuses pour la pile.
+    pub sorted: Curve,
 }
 
 /// Abscisse et incertitude.
@@ -206,6 +225,14 @@ impl Workspace {
             addr_of_mut!((*p).table.restricted).write(false);
             addr_of_mut!((*p).table.len).write(0);
             addr_of_mut!((*p).root).write(0);
+            for i in 0..2 {
+                let trace = addr_of_mut!((*p).traces[i]);
+                addr_of_mut!((*trace).values).write_bytes(0, 1);
+                addr_of_mut!((*trace).low).write(0.0);
+                addr_of_mut!((*trace).high).write(0.0);
+                addr_of_mut!((*trace).first).write(None);
+            }
+            addr_of_mut!((*p).sorted).write_bytes(0, 1);
             &mut *p
         }
     }
@@ -218,6 +245,7 @@ impl Workspace {
     /// remplit le tableau. La mémoire doit venir d'être initialisée.
     #[inline(never)]
     pub fn study(&mut self, kind: Kind, expr: &[u8], interval: &[u8]) -> Result<(), Error> {
+        self.traces.iter_mut().for_each(|t| t.first = None);
         self.table.len = 0;
         self.table.kind = kind;
         let f = self.exprs.parse(expr).map_err(|_| Error::Syntax)?;

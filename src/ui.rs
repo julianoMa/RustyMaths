@@ -222,12 +222,16 @@ pub fn arrow(x0: i32, y0: i32, x1: i32, y1: i32, head: i32, color: Color) {
     }
 }
 
-/// Disque de rayon 4, plein ou évidé.
-pub fn dot(x: i32, y: i32, fill: Color, border: Color) {
+/// Disque de rayon 4, plein ou évidé, sans déborder des colonnes `from` à `to`.
+pub fn dot(x: i32, y: i32, fill: Color, border: Color, (from, to): (i32, i32)) {
+    let row = |dy: i32, half: i32, color: Color| {
+        let (left, right) = ((x - half).max(from), (x + half + 1).min(to));
+        rect(left, y + dy, right - left, 1, color);
+    };
     for (dy, half) in [(-4, 1), (-3, 3), (-2, 3), (-1, 4), (0, 4), (1, 4), (2, 3), (3, 3), (4, 1)] {
-        rect(x - half, y + dy, 2 * half + 1, 1, border);
+        row(dy, half, border);
     }
     for (dy, half) in [(-2, 1), (-1, 2), (0, 2), (1, 2), (2, 1)] {
-        rect(x - half, y + dy, 2 * half + 1, 1, fill);
+        row(dy, half, fill);
     }
 }

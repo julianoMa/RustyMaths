@@ -3,7 +3,7 @@ use rustymaths::pretty;
 use rustymaths::study::{Column, Kind, Mark, Table, Value, Workspace, Zone, MAX_COLUMNS};
 use rustymaths::text::Text;
 
-use crate::curve_view::{self, Area, Samples};
+use crate::curve_view::{self, Area, Samples, SKETCH};
 use crate::eadk::Color;
 use crate::ui::{
     self, rect, small, BACKGROUND, LINE as BORDER, MUTED, PANEL, SELECTED, TEXT, WIDTH,
@@ -420,7 +420,7 @@ fn draw_zone(table: &Table, i: usize, axis: i32, cell: &Cell, next_axis: i32, ne
 fn draw_sketch(work: &mut Workspace, layout: &Layout, selected: usize) {
     let area = Area { left: NAMES, right: RIGHT, top: VALUE_TOP + 2, bottom: TABLE_BOTTOM };
     let x_at = |px: i32| layout.x_at(px);
-    let samples = Samples::new(work, area, x_at);
+    let samples = Samples::new(work, SKETCH, area, layout.first, x_at);
     let axis = samples.y(0.0);
     rect(area.left, axis, area.right - area.left, 1, MUTED);
     for i in layout.first..=layout.last {
@@ -439,12 +439,12 @@ fn draw_sketch(work: &mut Workspace, layout: &Layout, selected: usize) {
             }
         }
     }
-    samples.draw(work.table(), x_at);
+    samples.draw(work, (area.left, area.right), x_at);
     for i in layout.first..=layout.last {
         if work.table().columns()[i].mark == Mark::Zero {
             let fill = if i == selected { ui::ACCENT } else { BACKGROUND };
             let border = if i == selected { ui::ACCENT } else { TEXT };
-            ui::dot(layout.axes[i], axis, fill, border);
+            ui::dot(layout.axes[i], axis, fill, border, (0, WIDTH));
         }
     }
 }

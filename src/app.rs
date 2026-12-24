@@ -76,6 +76,8 @@ pub struct App<'a> {
     screen: Screen,
     /// Écran déjà dessiné, pour n'effacer que quand il change.
     drawn: Option<Discriminant<Screen>>,
+    /// Colonne choisie sur la courbe déjà dessinée.
+    shown: usize,
     tile: usize,
     /// Sur l'accueil : la grille est active, et non le champ f(x).
     choosing: bool,
@@ -91,6 +93,7 @@ impl<'a> App<'a> {
             memory,
             screen: Screen::Home,
             drawn: None,
+            shown: 0,
             tile: 0,
             choosing: false,
             expr: Input::default(),
@@ -304,6 +307,16 @@ impl<'a> App<'a> {
         eadk::wait_for_vblank();
         let screen = discriminant(&self.screen);
         let changed = self.drawn.replace(screen) != Some(screen);
+        if let Screen::Curve(column) = self.screen {
+            let previous = core::mem::replace(&mut self.shown, column);
+            if !changed {
+                // Une flèche sur la courbe : le reste de l'écran ne bouge pas.
+                if let Some(work) = self.memory.workspace() {
+                    curve_view::select(work, previous, column);
+                }
+                return;
+            }
+        }
         // Le tableau et la courbe couvrent eux-mêmes tout l'écran.
         if changed && !matches!(self.screen, Screen::Table(_) | Screen::Curve(_)) {
             ui::clear();
