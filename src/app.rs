@@ -66,6 +66,8 @@ enum Screen {
 
 /// Répétition des flèches et de l'effacement, en tours de boucle de 50 ms.
 const REPEAT_DELAY: u32 = 8;
+/// Temps laissé au système pour fermer l'application.
+const HOME_TIMEOUT_MS: u32 = 3000;
 
 pub struct App<'a> {
     model: Model<'a>,
@@ -96,7 +98,7 @@ impl<'a> App<'a> {
         }
     }
 
-    /// Boucle principale ; rend la main quand on appuie sur Home.
+    /// Boucle principale, jusqu'à l'appui sur Home.
     pub fn run(&mut self) {
         self.draw();
         // Une touche encore enfoncée au lancement ne compte pas.
@@ -110,6 +112,11 @@ impl<'a> App<'a> {
                 pressed = keys.repeatable();
             }
             if pressed.contains(Key::Home) {
+                // Le système intercepte Home : il interrompt l'application et
+                // remet en état sa propre mémoire, que la nôtre recouvre.
+                // Revenir de nous-mêmes au même moment peut le faire planter,
+                // donc on le laisse faire. Le retour n'est qu'un secours.
+                eadk::sleep_ms(HOME_TIMEOUT_MS);
                 return;
             }
             if !pressed.is_empty() {

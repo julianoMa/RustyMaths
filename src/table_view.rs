@@ -181,6 +181,11 @@ struct Layout {
     first: usize,
     last: usize,
     axes: [i32; MAX_COLUMNS],
+    /// Abscisses des colonnes, ramenées dans la fenêtre du tracé.
+    at: [f64; MAX_COLUMNS],
+    /// L'intervalle est infini au-delà de la première ou de la dernière colonne.
+    open_left: bool,
+    open_right: bool,
 }
 
 impl Layout {
@@ -191,7 +196,20 @@ impl Layout {
             first += 1;
         }
         let (last, used) = visible(table, first);
-        let mut layout = Self { first, last, axes: [0; MAX_COLUMNS] };
+        let columns = table.columns();
+        let (low, high) = curve_view::window(table);
+        let mut at = [0.0; MAX_COLUMNS];
+        for (at, column) in at.iter_mut().zip(columns) {
+            *at = column.at.clamp(low, high);
+        }
+        let mut layout = Self {
+            first,
+            last,
+            axes: [0; MAX_COLUMNS],
+            at,
+            open_left: columns[first].at.is_infinite(),
+            open_right: columns[last].at.is_infinite(),
+        };
         if table.kind == Kind::Sign && layout.to_scale(table) {
             return layout;
         }
@@ -229,23 +247,19 @@ impl Layout {
     }
 
     /// Abscisse de la fonction au pixel `px` : à l'échelle entre deux colonnes.
-    fn x_at(&self, table: &Table, px: i32) -> Option<f64> {
-        let columns = table.columns();
-        let (low, high) = curve_view::window(table);
-        let at = |i: usize| columns[i].at.clamp(low, high);
-        if self.first == self.last {
+    fn x_at(&self, px: i32) -> Option<f64> {
+        let (first, last) = (self.first, self.last);
+        if first == last {
             return None;
         }
         // Le tracé continue jusqu'au bord quand l'intervalle est infini.
-        if (px < self.axes[self.first] && columns[self.first].at.is_finite())
-            || (px > self.axes[self.last] && columns[self.last].at.is_finite())
+        if (px < self.axes[first] && !self.open_left) || (px > self.axes[last] && !self.open_right)
         {
             return None;
         }
-        let i = (self.first..self.last - 1).find(|&i| px < self.axes[i + 1]);
-        let i = i.unwrap_or(self.last - 1);
+        let i = (first..last - 1).find(|&i| px < self.axes[i + 1]).unwrap_or(last - 1);
         let ratio = (px - self.axes[i]) as f64 / (self.axes[i + 1] - self.axes[i]) as f64;
-        Some(at(i) + ratio * (at(i + 1) - at(i)))
+        Some(self.at[i] + ratio * (self.at[i + 1] - self.at[i]))
     }
 }
 
@@ -405,12 +419,7 @@ fn draw_zone(table: &Table, i: usize, axis: i32, cell: &Cell, next_axis: i32, ne
 /// Allure de la courbe sous les signes, alignée sur les colonnes.
 fn draw_sketch(work: &mut Workspace, layout: &Layout, selected: usize) {
     let area = Area { left: NAMES, right: RIGHT, top: VALUE_TOP + 2, bottom: TABLE_BOTTOM };
-    // Les abscisses d'abord : ensuite, l'étude est prise pour calculer f.
-    let mut xs = [None; WIDTH as usize];
-    for px in area.left..area.right {
-        xs[px as usize] = layout.x_at(work.table(), px);
-    }
-    let x_at = |px: i32| xs[px as usize];
+    let x_at = |px: i32| layout.x_at(px);
     let samples = Samples::new(work, area, x_at);
     let axis = samples.y(0.0);
     rect(area.left, axis, area.right - area.left, 1, MUTED);
