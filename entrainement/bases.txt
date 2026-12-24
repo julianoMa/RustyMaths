@@ -1,0 +1,72 @@
+# Calculs que le modèle doit savoir par cœur : ils font partie de l'entraînement.
+# tâche | f(x) | point | réponse
+derive | x | | 1
+derive | x^2 | | 2*x
+derive | x^3 | | 3*x^2
+derive | 5 | | 0
+derive | 1/x | | -1/x^2
+derive | 1/x^2 | | -2/x^3
+derive | sqrt(x) | | 1/(2*sqrt(x))
+derive | exp(x) | | exp(x)
+derive | exp(-x) | | -exp(-x)
+derive | exp(x^2) | | 2*x*exp(x^2)
+derive | ln(x) | | 1/x
+derive | sin(x) | | cos(x)
+derive | cos(x) | | -sin(x)
+derive | tan(x) | | tan(x)^2+1
+derive | x*exp(x) | | (x+1)*exp(x)
+derive | x*ln(x) | | ln(x)+1
+derive | ln(x)/x | | (1-ln(x))/x^2
+primitive | 0 | | C
+primitive | 1 | | x+C
+primitive | x | | x^2/2+C
+primitive | x^2 | | x^3/3+C
+primitive | x^3 | | x^4/4+C
+primitive | 1/x | | ln(|x|)+C
+primitive | 1/x^2 | | -1/x+C
+primitive | sqrt(x) | | 2*x*sqrt(x)/3+C
+primitive | 1/sqrt(x) | | 2*sqrt(x)+C
+primitive | exp(x) | | exp(x)+C
+primitive | exp(-x) | | -exp(-x)+C
+primitive | sin(x) | | -cos(x)+C
+primitive | cos(x) | | sin(x)+C
+primitive | ln(x) | | x*ln(x)-x+C
+primitive | tan(x) | | -ln(|cos(x)|)+C
+primitive | 1/(x^2+1) | | arctan(x)+C
+primitive | x*exp(x) | | (x-1)*exp(x)+C
+solve | x | | 0
+solve | x^2 | | 0
+solve | x^2-1 | | -1,1
+solve | x^2-2 | | -sqrt(2),sqrt(2)
+solve | x^2+1 | | aucune
+solve | x^3-x | | -1,0,1
+solve | x^2-x-1 | | (1-sqrt(5))/2,(1+sqrt(5))/2
+solve | exp(x) | | aucune
+solve | exp(x)-1 | | 0
+solve | ln(x) | | 1
+solve | ln(x)-1 | | exp(1)
+solve | sin(x) | | k*pi
+solve | cos(x) | | pi/2+k*pi
+limit | 1/x | oo | 0
+limit | 1/x | -oo | 0
+limit | 1/x | 0 | aucune
+limit | 1/x | 0+ | oo
+limit | 1/x | 0- | -oo
+limit | 1/x^2 | 0 | oo
+limit | exp(x) | oo | oo
+limit | exp(x) | -oo | 0
+limit | ln(x) | oo | oo
+limit | ln(x) | 0 | -oo
+limit | sqrt(x) | oo | oo
+limit | sin(x) | oo | aucune
+limit | cos(x) | oo | aucune
+limit | sin(x)/x | 0 | 1
+limit | sin(x)/x | oo | 0
+limit | (1-cos(x))/x^2 | 0 | 1/2
+limit | (exp(x)-1)/x | 0 | 1
+limit | ln(1+x)/x | 0 | 1
+limit | ln(x)/x | oo | 0
+limit | exp(x)/x | oo | oo
+limit | x*exp(x) | -oo | 0
+limit | x*ln(x) | 0 | 0
+limit | (1+1/x)^x | oo | exp(1)
