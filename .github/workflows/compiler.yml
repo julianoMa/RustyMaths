@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -29,8 +31,12 @@ jobs:
     name: Application
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: write # pour joindre le .nwa à la release
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -59,3 +65,9 @@ jobs:
           path: rustymaths.nwa
           archive: false
           if-no-files-found: error
+      - name: Joindre le fichier à la release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" rustymaths.nwa --clobber --repo "$GITHUB_REPOSITORY"

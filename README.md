@@ -24,6 +24,9 @@ GitHub compile aussi l'application à chaque pull request et à chaque changemen
 `main`. Dans l'onglet `Actions`, ouvrez la dernière exécution de `Compiler` et
 téléchargez `rustymaths.nwa` en bas de la page (il faut être connecté à GitHub).
 
+Publier une release lance aussi la compilation, et `rustymaths.nwa` est ajouté aux
+fichiers de la release.
+
 ## Installer sur la calculatrice
 
 Branchez la calculatrice en USB, puis :
