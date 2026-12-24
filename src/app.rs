@@ -72,6 +72,7 @@ static TILES: [Tile; 8] = [
     Tile { question: Question::Tangent, name: "Tangente", hint: "en x=a" },
 ];
 
+#[derive(Clone, Copy)]
 enum Screen {
     /// Logo et barre au lancement, avec le nombre de tours de boucle déjà passés.
     Loading(i32),
@@ -106,6 +107,19 @@ enum Screen {
     Curve(usize),
 }
 
+/// Le dernier résultat et ce qui l'a donné, pour le rouvrir sans le recalculer.
+struct Kept {
+    tile: usize,
+    expr: Text<64>,
+    /// Le point, l'intervalle ou le second membre, selon la question.
+    detail: Text<32>,
+    relation: usize,
+    screen: Screen,
+    /// Le tableau et les étapes restent dans `memory` jusqu'au calcul suivant : voir
+    /// `Memory::uses`.
+    uses: u32,
+}
+
 /// Touches et ce qu'elles font, trois lignes par écran concerné. Le thème s'ajoute à la
 /// deuxième ligne.
 static HELP: [(&str, &str); 12] = [
@@ -132,6 +146,7 @@ pub struct App<'a> {
     model: Model<'a>,
     memory: &'a mut Memory,
     screen: Screen,
+    kept: Option<Kept>,
     /// Astuce de l'écran de lancement.
     tip: u8,
     /// L'aide des touches cache l'écran, qui revient quand on la ferme.
@@ -170,6 +185,7 @@ impl<'a> App<'a> {
             model,
             memory,
             screen: Screen::Loading(0),
+            kept: None,
             tip: 0,
             help: false,
             drawn: None,
@@ -671,7 +687,40 @@ impl<'a> App<'a> {
         };
     }
 
+    /// Le champ dont dépend la réponse, en plus de f(x).
+    fn detail(&self) -> &[u8] {
+        match self.question() {
+            Question::Study(_) => self.interval.as_bytes(),
+            Question::Inequality => self.right.as_bytes(),
+            _ if self.needs_point() => self.point.as_bytes(),
+            _ => b"",
+        }
+    }
+
+    /// Le dernier résultat, s'il répond à la même question avec la même saisie.
+    fn reopen(&self) -> Option<Screen> {
+        let kept = self.kept.as_ref()?;
+        let same = kept.uses == self.memory.uses()
+            && kept.tile == self.tile
+            && kept.expr.as_bytes() == self.expr.as_bytes()
+            && kept.detail.as_bytes() == self.detail()
+            && (kept.relation == self.relation || self.question() != Question::Inequality);
+        same.then_some(kept.screen)
+    }
+
+    fn keep(&mut self, screen: Screen) {
+        let (mut expr, mut detail) = (Text::new(), Text::new());
+        let whole = expr.push(self.expr.as_bytes()) && detail.push(self.detail());
+        let (tile, relation, uses) = (self.tile, self.relation, self.memory.uses());
+        self.kept = whole.then_some(Kept { tile, expr, detail, relation, screen, uses });
+    }
+
     fn compute(&mut self) {
+        // Avant de chercher une faute, ce qui efface la mémoire.
+        if let Some(screen) = self.reopen() {
+            self.screen = screen;
+            return;
+        }
         let detail = matches!(self.screen, Screen::Detail);
         if let Some(screen) = self.find_mistake() {
             self.screen = screen;
@@ -685,7 +734,10 @@ impl<'a> App<'a> {
         let result = self.result();
         self.stopped = result.is_none();
         self.screen = match result {
-            Some(screen) => screen,
+            Some(screen) => {
+                self.keep(screen);
+                screen
+            }
             // Là où le calcul a été demandé.
             None if detail => Screen::Detail,
             None => Screen::Home,

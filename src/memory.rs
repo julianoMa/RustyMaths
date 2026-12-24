@@ -19,6 +19,8 @@ pub struct Memory {
     slot: Slot,
     /// `slot` contient un `Workspace` initialisé, et non un `State`.
     holds_workspace: bool,
+    /// Change à chaque fois que `slot` est donné à un nouveau calcul.
+    uses: u32,
     pub history: History,
 }
 
@@ -27,12 +29,19 @@ impl Memory {
         Self {
             slot: Slot { state: ManuallyDrop::new(State::new()) },
             holds_workspace: false,
+            uses: 0,
             history: History::new(),
         }
     }
 
+    /// Tant que ce nombre ne change pas, le dernier calcul est toujours en mémoire.
+    pub fn uses(&self) -> u32 {
+        self.uses
+    }
+
     /// Mémoire du modèle ; efface l'étude en cours.
     pub fn state(&mut self) -> &mut State {
+        self.uses = self.uses.wrapping_add(1);
         if self.holds_workspace {
             self.holds_workspace = false;
             // SAFETY: `State` ne contient que des entiers et des flottants, pour
@@ -45,6 +54,7 @@ impl Memory {
 
     /// Mémoire vierge pour une nouvelle étude.
     pub fn new_workspace(&mut self) -> &mut Workspace {
+        self.uses = self.uses.wrapping_add(1);
         self.holds_workspace = true;
         // SAFETY: un `MaybeUninit` accepte n'importe quel contenu ; `init` le
         // remplit entièrement et ne peut pas échouer.

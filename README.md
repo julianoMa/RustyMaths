@@ -109,6 +109,9 @@ du second degré donnent aussi leurs solutions complexes quand le discriminant e
 **Reprendre une fonction.** Sur le champ `f(x)`, la flèche `↑` ouvre l'historique des sept
 dernières fonctions étudiées.
 
+**Revoir le dernier résultat.** Redemande la même question sur la même fonction : la réponse
+revient aussitôt, sans nouveau calcul.
+
 **Arrêter un calcul.** Si `Calcul en cours...` dure trop longtemps, appuie sur `Retour` : tu
 reviens à ta question, sans rien perdre.
 

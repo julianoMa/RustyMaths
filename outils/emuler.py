@@ -138,6 +138,8 @@ class Calculator:
         self.random = random
         self.keys, self.all_texts = list(keys), []
         self.scans, self.texts, self.log = 0, [], hashlib.sha256()
+        # L'écran au lancement, puis après chaque touche.
+        self.screens = []
         # Entre deux attentes, l'application regarde le clavier pendant un calcul.
         self.waited = True
         # Deux octets par pixel ; `pixels` compte ceux qui ont été écrits.
@@ -248,6 +250,7 @@ class Calculator:
         # Seul compte ce qu'on voit, pas la façon de le dessiner.
         if self.scans % 2 == 0:
             self.log.update(self.screen)
+            self.screens.append(hashlib.sha256(self.screen).digest())
         # Une touche, puis aucune, pour que chaque appui compte.
         self.scans += 1
         pressed = 0
@@ -311,6 +314,38 @@ def check_loading():
     print("L'écran de lancement se ferme tout seul")
 
 
+# Un calcul, de quoi le demander, de quoi le redemander, et le nombre de calculs attendu.
+REOPENED = [
+    ("lx)/(x+1)!", "2", "=2", 1),
+    ("tx)-1!", "3", "=!", 1),
+    ("xp3-3x+1!", "1", "=^+1!1", 2),
+    ("xp3-3x+1!", "1", "=^!1", 1),
+    ("xp3-3x+1!", "6", "!!v=!", 1),
+    ("sx)/x!4", "0!", "=4!", 1),
+    ("sx)/x!4", "0!", "=4+1!", 2),
+    ("xp2-5x+6!7", "!", "!!===7!", 1),
+    ("xp2-5x+6!7", "!", "=7v!", 2),
+    ("xp2-5x+6!7", "!", "=71!", 2),
+    ("xp2!8", "1!", "!!=8!", 1),
+    ("xp2-1!", "5", "V0,5!", 2),
+    ("xp2+1!", "1", "=2=1", 3),
+]
+
+
+def check_reopen(case):
+    """Le dernier résultat se rouvre sans calcul, et seulement s'il répond à la question."""
+    start, ask, again, expected = case
+    with open(sys.argv[1], "rb") as file:
+        calculator = Calculator(file.read(), start + ask + again + "====")
+    calculator.run()
+    computed = calculator.all_texts.count("Calcul en cours...")
+    if computed != expected:
+        raise RuntimeError(f"{computed} calculs au lieu de {expected} : {start}{ask}{again}")
+    first, second = len(start + ask), len(start + ask + again)
+    if expected == 1 and calculator.screens[first] != calculator.screens[second]:
+        raise RuntimeError(f"Le résultat rouvert est différent : {start}{ask}{again}")
+
+
 if __name__ == "__main__":
     if "--vitesse" in sys.argv:
         for keys in SPEEDS:
@@ -320,6 +355,8 @@ if __name__ == "__main__":
     check_loading()
     check_save()
     with multiprocessing.Pool() as pool:
+        pool.map(check_reopen, REOPENED, chunksize=1)
+        print("Dernier résultat rouvert sans le recalculer")
         results = pool.map(play, SESSIONS, chunksize=1)
     for keys, (stack, log) in zip(SESSIONS, results):
         print(f"{stack:6} octets de pile, écrans {log[:12]} : {keys}")
