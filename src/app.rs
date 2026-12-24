@@ -85,6 +85,8 @@ enum Screen {
     Computing,
     /// Sans verdict quand l'IA n'a pas pu répondre.
     Answer(Text<168>, Option<Verdict>),
+    /// Aucune réponse : celle de l'IA est fausse.
+    NoAnswer,
     /// Étapes de la réponse, à partir de la ligne donnée. Elles sont dans `memory`.
     Steps(usize, Text<168>, Option<Verdict>),
     /// Réponse et méthode sur le même écran, à partir de la ligne donnée.
@@ -322,7 +324,7 @@ impl<'a> App<'a> {
                     self.handle(pressed);
                 }
             }
-            Screen::Answer(..) | Screen::Error(_) => {
+            Screen::Answer(..) | Screen::NoAnswer | Screen::Error(_) => {
                 if enter || pressed.contains(Key::Back) {
                     self.screen = Screen::Home;
                 } else {
@@ -713,6 +715,8 @@ impl<'a> App<'a> {
             Some(rounded) if verdict != Some(Verdict::Right) => {
                 Screen::Answer(rounded, Some(Verdict::Rounded))
             }
+            // Une réponse fausse ne sert à rien.
+            _ if verdict == Some(Verdict::Wrong) => Screen::NoAnswer,
             _ => Screen::Answer(answer, verdict),
         })
     }
@@ -777,6 +781,11 @@ impl<'a> App<'a> {
                     draw_verdict(*verdict);
                 }
                 self.draw_result_help(has_steps);
+            }
+            Screen::NoAnswer => {
+                ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
+                self.draw_no_answer();
+                self.draw_result_help(false);
             }
             &Screen::Steps(top, ..) => {
                 if let Some(work) = self.memory.workspace() {
@@ -1017,6 +1026,18 @@ impl<'a> App<'a> {
         }
     }
 
+    fn draw_no_answer(&self) {
+        let Question::Ask(task) = self.question() else { return };
+        let message = match task {
+            Task::Derive => "Je n'ai pas trouvé la dérivée.",
+            Task::Primitive => "Je n'ai pas trouvé de primitive.",
+            Task::Solve => "Je n'ai pas trouvé les solutions.",
+            Task::Limit => "Je n'ai pas trouvé la limite.",
+        };
+        rect(8, 56, ui::WIDTH - 16, 40, SELECTED);
+        small(message, 16, 69, TEXT, SELECTED);
+    }
+
     fn draw_result_help(&self, has_steps: bool) {
         let detail = match self.question() {
             Question::Ask(Task::Limit) | Question::Tangent => "Var : point",
@@ -1064,7 +1085,8 @@ fn draw_verdict(verdict: Verdict) {
         Verdict::Exact => ("Calculée et vérifiée, sans l'IA", ui::UP, ui::UP_TINT),
         Verdict::Rounded => ("Valeurs arrondies, sans l'IA", ui::UP, ui::UP_TINT),
         Verdict::Right => ("Réponse vérifiée par le calcul", ui::UP, ui::UP_TINT),
-        Verdict::Wrong => ("Réponse fausse, ne t'y fie pas", ui::DOWN, ui::DOWN_TINT),
+        // Jamais affichée : voir `Screen::NoAnswer`.
+        Verdict::Wrong => return,
         Verdict::Missing => ("Incomplet : il manque une solution", ui::DOWN, ui::DOWN_TINT),
         Verdict::Unsure => ("Non vérifiée : l'IA peut se tromper", TEXT, SELECTED),
     };

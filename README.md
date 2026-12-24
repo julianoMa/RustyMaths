@@ -168,9 +168,11 @@ eux quand la calculatrice est réinitialisée. S'il n'y a plus de place, rien n'
   | Calculée et vérifiée, sans l'IA | Tu peux t'y fier. |
   | Valeurs arrondies, sans l'IA | Tu peux t'y fier, mais il n'y a pas de forme exacte. |
   | Réponse vérifiée par le calcul | L'IA a répondu juste : tu peux t'y fier. |
-  | Réponse fausse, ne t'y fie pas | L'IA s'est trompée. |
   | Incomplet : il manque une solution | Les solutions données sont justes, mais il y en a d'autres. |
   | Non vérifiée : l'IA peut se tromper | L'application n'a pas pu conclure : vérifie toi-même. |
+
+  Quand le calcul montre que la réponse de l'IA est fausse, l'application ne l'affiche pas :
+  elle écrit seulement qu'elle n'a pas trouvé.
 
   Ces calculs s'appuient sur des valeurs approchées : c'est très fiable, mais ce n'est pas une
   démonstration.
