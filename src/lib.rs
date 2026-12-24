@@ -11,6 +11,7 @@ pub mod expr;
 pub mod history;
 pub mod input;
 pub mod label;
+pub mod layout;
 pub mod memory;
 pub mod num;
 pub mod pretty;

@@ -1,7 +1,7 @@
 //! Dernières fonctions étudiées, de la plus récente à la plus ancienne.
 use crate::text::Text;
 
-pub const CAPACITY: usize = 8;
+pub const CAPACITY: usize = 7;
 
 /// Perdu à la fermeture : une application n'a pas où écrire sur la calculatrice.
 pub struct History {
@@ -58,6 +58,6 @@ mod tests {
         }
         assert_eq!(history.items().len(), CAPACITY);
         assert_eq!(history.items()[0].as_str(), "9");
-        assert_eq!(history.items()[CAPACITY - 1].as_str(), "2");
+        assert_eq!(history.items()[CAPACITY - 1].as_str(), "3");
     }
 }

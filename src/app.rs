@@ -372,12 +372,12 @@ impl<'a> App<'a> {
             &Screen::History(row) => self.draw_history(row),
             Screen::Detail => self.draw_detail(),
             Screen::Computing => {
-                ui::formula("f(x)=", expr, 26, ui::WIDTH - 8);
+                ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
                 small("Calcul en cours...", 97, 112, MUTED, BACKGROUND);
                 ui::help("", "", "");
             }
             Screen::Answer(answer, verdict) => {
-                ui::formula("f(x)=", expr, 26, ui::WIDTH - 8);
+                ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
                 self.draw_answer(answer.as_bytes());
                 if let Some(verdict) = verdict {
                     draw_verdict(*verdict);
@@ -385,7 +385,7 @@ impl<'a> App<'a> {
                 self.draw_result_help();
             }
             Screen::Error(message) => {
-                ui::formula("f(x)=", expr, 26, ui::WIDTH - 8);
+                ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
                 rect(8, 56, ui::WIDTH - 16, 40, SELECTED);
                 small(message, 16, 69, TEXT, SELECTED);
                 self.draw_result_help();
@@ -412,7 +412,7 @@ impl<'a> App<'a> {
             small_right("historique", ui::WIDTH - 10, 25, color, BACKGROUND);
             ui::arrow(ui::WIDTH - 88, 36, ui::WIDTH - 88, 27, 5, color);
         }
-        ui::field(&self.expr, 42, !self.choosing);
+        ui::field(&self.expr, 41, !self.choosing);
         small("Que veux-tu savoir ?", 10, 84, MUTED, BACKGROUND);
         for (i, tile) in TILES.iter().enumerate() {
             let selected = self.choosing && i == self.tile;
@@ -443,19 +443,22 @@ impl<'a> App<'a> {
     }
 
     fn draw_history(&self, selected: usize) {
-        const ROW: i32 = 25;
+        const ROW: i32 = 28;
         for (i, item) in self.memory.history.items().iter().enumerate() {
             let y = ui::TOP + 1 + i as i32 * ROW;
             let bg = if i == selected { SELECTED } else { BACKGROUND };
             rect(0, y, ui::WIDTH, ROW, bg);
             rect(0, y, if i == selected { 4 } else { 0 }, ROW, ui::ACCENT);
-            ui::math(item.as_bytes(), 12, y + 5, false, TEXT, bg);
+            if !ui::fit("", item.as_bytes(), 12, (y + 2, ui::WIDTH - 8, y + ROW - 1), bg) {
+                // Trop longue : le bord de l'écran la coupe.
+                ui::math(item.as_bytes(), 12, y + 7, false, TEXT, bg);
+            }
         }
         ui::help("EXE : reprendre", "", "Retour : fermer");
     }
 
     fn draw_detail(&self) {
-        ui::formula("f(x)=", self.expr.as_bytes(), 26, ui::WIDTH - 8);
+        ui::formula("f(x)=", self.expr.as_bytes(), ui::TOP + 1, 55, ui::WIDTH - 8);
         if matches!(self.question(), Question::Study(_)) {
             small("Bornes de l'intervalle, a,b", 10, 58, MUTED, BACKGROUND);
             ui::field(&self.interval, 76, true);
@@ -487,7 +490,7 @@ impl<'a> App<'a> {
         if answer.starts_with(b"Trop long") {
             small("Trop long pour ma mémoire", 16, 90, TEXT, PANEL);
         } else {
-            ui::paragraph(answer, 90, 168, PANEL);
+            ui::paragraph(answer, 86, 168, PANEL);
         }
     }
 

@@ -1,4 +1,5 @@
 //! Dessin d'un tableau de signe ou de variation, avec le détail d'une colonne.
+use rustymaths::layout::{self, Look};
 use rustymaths::pretty;
 use rustymaths::study::{Column, Kind, Mark, Table, Value, Workspace, Zone, MAX_COLUMNS};
 use rustymaths::text::Text;
@@ -16,10 +17,11 @@ const LINE: i32 = 14;
 
 /// Lignes du tableau, de haut en bas.
 const TOP: i32 = 46;
-const X_ROW: i32 = 22;
-const SIGN_ROW: i32 = 22;
+/// Assez haute pour une fraction.
+const X_ROW: i32 = 28;
+const SIGN_ROW: i32 = 20;
 /// Flèches, ou tracé sous un tableau de signe.
-const VALUE_ROW: i32 = 76;
+const VALUE_ROW: i32 = 72;
 const SIGN_TOP: i32 = TOP + X_ROW;
 const VALUE_TOP: i32 = SIGN_TOP + SIGN_ROW;
 const TABLE_BOTTOM: i32 = VALUE_TOP + VALUE_ROW;
@@ -30,14 +32,16 @@ const RIGHT: i32 = WIDTH - 5;
 const ZONE: i32 = 26;
 const DETAIL_TOP: i32 = 171;
 
-type Label = Text<16>;
+type Label = Text<24>;
+const LOOK: Look = Look { large: false, flat: false };
 
-fn label(text: &Label, x: i32, y: i32, bg: Color) {
-    ui::math(text.as_bytes(), x, y, false, TEXT, bg);
+/// Les valeurs sont centrées sur leur axe, les fractions comprises.
+fn label(text: &Label, x: i32, axis: i32, bg: Color) {
+    ui::math_at(text.as_bytes(), LOOK, x, axis, TEXT, bg);
 }
 
 fn width(label: &Label) -> i32 {
-    pretty::width(label.as_bytes(), false)
+    layout::measure(label.as_bytes(), LOOK).width
 }
 
 /// Valeur en quelques caractères ; `~` annonce un arrondi.
@@ -54,7 +58,7 @@ fn short(value: &Value) -> Label {
         Value::MinusInfinity => {
             out.push(b"-oo");
         }
-        Value::Number(label) if !label.exact.is_empty() && label.exact.len() <= 8 => {
+        Value::Number(label) if !label.exact.is_empty() && width(&label.exact) <= 8 * CHAR => {
             out.push(label.exact.as_bytes());
         }
         Value::Number(label) => {
@@ -168,11 +172,14 @@ fn level(table: &Table, column: usize, side: usize) -> (i32, i32) {
     (if direction > 0 { rank } else { count - rank }, count)
 }
 
-/// Haut du texte d'une valeur dans la ligne de f.
+/// Milieu d'une valeur dans la ligne de f.
 fn value_y(table: &Table, column: usize, side: usize) -> i32 {
     let (rank, count) = level(table, column, side);
-    let height = VALUE_ROW - LINE - 9;
-    VALUE_TOP + 5 + height * (count - rank) / count
+    // Une fraction ne doit pas toucher les bords.
+    let has_height = |v: &Value| layout::measure(short(v).as_bytes(), LOOK).height() > LINE;
+    let tall = |c: &Column| [&c.value, &c.left, &c.right].into_iter().any(has_height);
+    let margin = if table.columns().iter().any(tall) { 17 } else { 12 };
+    VALUE_TOP + margin + (VALUE_ROW - 2 * margin) * (count - rank) / count
 }
 
 /// Colonnes affichées et abscisse de leur axe à l'écran.
@@ -289,7 +296,7 @@ pub fn draw(work: &mut Workspace, expr: &[u8], interval: &[u8], selected: usize)
     rect(4, VALUE_TOP, WIDTH - 8, 1, BORDER);
     rect(NAMES - 1, TOP, 1, TABLE_BOTTOM - TOP, BORDER);
     let [sign, value] = if variation { ["f'(x)", "f(x)"] } else { ["f(x)", "tracé"] };
-    for (name, y) in [("x", TOP + 4), (sign, SIGN_TOP + 4), (value, VALUE_TOP + 31)] {
+    for (name, y) in [("x", TOP + 7), (sign, SIGN_TOP + 3), (value, VALUE_TOP + 29)] {
         small(name, 25 - ui::small_width(name) / 2, y, MUTED, BACKGROUND);
     }
 
@@ -302,7 +309,7 @@ pub fn draw(work: &mut Workspace, expr: &[u8], interval: &[u8], selected: usize)
         draw_column(table, i, layout.axes[i], &cell, i == selected);
     }
     if first > 0 {
-        small("<", NAMES - 10, TOP + 4, ui::ACCENT, BACKGROUND);
+        small("<", NAMES - 10, TOP + 7, ui::ACCENT, BACKGROUND);
     }
     if !variation {
         draw_sketch(work, &layout, selected);
@@ -325,7 +332,7 @@ fn draw_heading(table: &Table, expr: &[u8], interval: &[u8], more: bool) {
         small("]", end, 26, MUTED, BACKGROUND);
         right = x - CHAR;
     }
-    ui::formula("f(x)=", expr, 24, right);
+    ui::formula("f(x)=", expr, ui::TOP, TOP, right);
 }
 
 /// Fond d'une zone : bleu ou rouille selon le signe, hachures hors du domaine.
@@ -351,7 +358,7 @@ fn draw_tint(table: &Table, i: usize, from: i32, to: i32) {
 
 fn draw_column(table: &Table, i: usize, axis: i32, cell: &Cell, selected: bool) {
     let bg = if selected { SELECTED } else { BACKGROUND };
-    label(&cell.x, axis - width(&cell.x) / 2, TOP + 4, bg);
+    label(&cell.x, axis - width(&cell.x) / 2, TOP + 14, bg);
 
     let double_bar = |y: i32, height: i32| {
         rect(axis - 1, y, 1, height, TEXT);
@@ -362,7 +369,7 @@ fn draw_column(table: &Table, i: usize, axis: i32, cell: &Cell, selected: bool) 
         Mark::Zero => {
             let bg = if table.kind == Kind::Variation { bg } else { BACKGROUND };
             rect(axis - 5, SIGN_TOP + 1, 11, SIGN_ROW - 1, bg);
-            small("0", axis - 3, SIGN_TOP + 4, TEXT, bg);
+            small("0", axis - 3, SIGN_TOP + 3, TEXT, bg);
         }
         Mark::Undefined => double_bar(SIGN_TOP + 1, SIGN_ROW - 1),
     }
@@ -393,7 +400,7 @@ fn draw_zone(table: &Table, i: usize, axis: i32, cell: &Cell, next_axis: i32, ne
         Zone::Sign(_) => ("0", TEXT, BACKGROUND),
     };
     let middle = (axis + cell.after + next_axis - next.before) / 2;
-    small(symbol, middle - 3, SIGN_TOP + 4, color, tint);
+    small(symbol, middle - 3, SIGN_TOP + 3, color, tint);
     if table.kind == Kind::Sign {
         return;
     }
@@ -409,9 +416,8 @@ fn draw_zone(table: &Table, i: usize, axis: i32, cell: &Cell, next_axis: i32, ne
             true => width(&next.left) + 8,
             false => width(&next.left) / 2 + 4,
         };
-    let center = LINE / 2;
-    let from = value_y(table, i, 1) + center;
-    let to = value_y(table, i + 1, 0) + center;
+    let from = value_y(table, i, 1);
+    let to = value_y(table, i + 1, 0);
     ui::arrow(start, from, end, to, 8, color);
 }
 

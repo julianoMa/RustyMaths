@@ -238,7 +238,7 @@ const AREA: Area = Area { left: 0, right: WIDTH, top: 46, bottom: 170 };
 /// Courbe entière, avec la colonne `selected` du tableau mise en avant.
 pub fn draw(work: &mut Workspace, expr: &[u8], selected: usize) {
     rect(0, ui::TOP, WIDTH, AREA.top - ui::TOP, BACKGROUND);
-    ui::formula("f(x)=", expr, 25, WIDTH - 8);
+    ui::formula("f(x)=", expr, ui::TOP, AREA.top, WIDTH - 8);
     plot(work, selected, (0, WIDTH));
     rect(0, AREA.bottom, WIDTH, 1, LINE);
     table_view::draw_detail(work.table(), selected);

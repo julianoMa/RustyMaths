@@ -3,6 +3,7 @@ use core::ffi::CStr;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use rustymaths::input::Input;
+use rustymaths::layout::{self, Canvas, Look};
 use rustymaths::pretty::{self, pieces, Piece, Style, LARGE, SMALL};
 
 use crate::eadk::{self, draw_text, fill_rect, SCREEN_HEIGHT, SCREEN_WIDTH};
@@ -136,54 +137,162 @@ fn piece(p: &Piece, x: i32, y: i32, large: bool, fg: Color, bg: Color) {
     text(p.text, x, if p.raised { y - 4 } else { y }, large && !p.raised, fg, bg);
 }
 
-/// Expression mise en forme, sur une ligne ; renvoie l'abscisse de la fin.
-pub fn math(expr: &[u8], mut x: i32, y: i32, large: bool, fg: Color, bg: Color) -> i32 {
-    for p in pieces(expr, Style::Read) {
-        piece(&p, x, y, large, fg, bg);
-        x += p.width(large);
-    }
-    x
+/// Dessine une formule dans deux couleurs.
+struct Ink {
+    fg: Color,
+    bg: Color,
 }
 
-/// `label` puis l'expression sur une ligne, en grand si elle tient, coupée sinon.
-pub fn formula(label: &str, expr: &[u8], y: i32, right: i32) {
+impl Canvas for Ink {
+    fn text(&mut self, s: &str, x: i32, y: i32, large: bool) {
+        text(s, x, y, large, self.fg, self.bg);
+    }
+
+    fn rect(&mut self, x: i32, y: i32, width: i32, height: i32) {
+        rect(x, y, width, height, self.fg);
+    }
+}
+
+/// Expression centrée sur la ligne `axis` ; renvoie l'abscisse de la fin.
+pub fn math_at(expr: &[u8], look: Look, x: i32, axis: i32, fg: Color, bg: Color) -> i32 {
+    x + layout::draw(expr, look, x, axis, &mut Ink { fg, bg }).width
+}
+
+/// Expression mise en forme, sur une ligne ; renvoie l'abscisse de la fin.
+pub fn math(expr: &[u8], x: i32, y: i32, large: bool, fg: Color, bg: Color) -> i32 {
+    let look = Look { large, flat: true };
+    math_at(expr, look, x, y + look.axis(), fg, bg)
+}
+
+/// Présentations d'une formule, de la plus lisible à la plus compacte.
+const LOOKS: [Look; 4] = [
+    Look { large: true, flat: false },
+    Look { large: false, flat: false },
+    Look { large: true, flat: true },
+    Look { large: false, flat: true },
+];
+
+/// `label` puis l'expression, au milieu de la hauteur de `top` à `bottom`, aussi grand
+/// que possible. Faux, sans rien dessiner, si elle ne tient pas.
+pub fn fit(
+    label: &str,
+    expr: &[u8],
+    x: i32,
+    (top, right, bottom): (i32, i32, i32),
+    bg: Color,
+) -> bool {
     let count = pretty::length(label);
-    let large = 8 + count * LARGE + pretty::width(expr, true) <= right;
-    let y = if large { y } else { y + 2 };
-    let mut x = text(label, 8, y, large, TEXT, BACKGROUND);
+    for look in LOOKS {
+        let size = layout::measure(expr, look);
+        let start = x + count * if look.large { LARGE } else { SMALL };
+        if start + size.width > right || size.height() > bottom - top {
+            continue;
+        }
+        let axis = top + (bottom - top - size.height()) / 2 + size.up;
+        text(label, x, axis - look.axis(), look.large, TEXT, bg);
+        math_at(expr, look, start, axis, TEXT, bg);
+        return true;
+    }
+    false
+}
+
+/// `label` puis l'expression entre `top` et `bottom`, coupée si elle est trop longue.
+pub fn formula(label: &str, expr: &[u8], top: i32, bottom: i32, right: i32) {
+    if fit(label, expr, 8, (top, right, bottom), BACKGROUND) {
+        // Le fond des caractères a pu déborder sur le titre.
+        rect(0, TOP - 2, WIDTH, 2, BAR);
+        return;
+    }
+    let y = (top + bottom) / 2 - SMALL;
+    let mut x = small(label, 8, y, TEXT, BACKGROUND);
     for p in pieces(expr, Style::Read) {
-        let end = x + p.width(large);
-        if end + 2 * SMALL > right && end + pretty::width(&expr[p.at..], large) > right {
+        let end = x + p.width(false);
+        if end + 2 * SMALL > right {
             small("..", x, y, MUTED, BACKGROUND);
             return;
         }
-        piece(&p, x, y, large, TEXT, BACKGROUND);
+        piece(&p, x, y, false, TEXT, BACKGROUND);
         x = end;
     }
 }
 
-/// Expression sur plusieurs lignes, sans couper un exposant de sa base.
-pub fn paragraph(expr: &[u8], y: i32, bottom: i32, bg: Color) {
-    const LEFT: i32 = 16;
-    const RIGHT: i32 = WIDTH - 16;
-    let lay = |large: bool, draw: bool| {
-        let line = if large { 24 } else { 19 };
-        let (mut x, mut y) = (LEFT, y);
-        for p in pieces(expr, Style::Read) {
-            let width = p.width(large);
-            if x + width > RIGHT {
-                (x, y) = (LEFT, y + line);
-            }
-            if draw && y + line <= bottom {
-                piece(&p, x, y, large, TEXT, bg);
-            }
-            x += width;
-        }
-        y + line
-    };
-    let large = lay(true, false) <= bottom;
-    lay(large, true);
+/// Expression en petite police, avec retours à la ligne, à partir de `y`. Renvoie
+/// l'ordonnée de la fin, même sans dessiner.
+pub fn flow(expr: &[u8], x: i32, y: i32, right: i32, fg: Color, bg: Color, draw: bool) -> i32 {
+    lines(expr, LOOKS[1], (x, y, right, HEIGHT), fg, bg, draw)
 }
+
+/// Réponse sur plusieurs lignes, aussi grande que possible.
+pub fn paragraph(expr: &[u8], y: i32, bottom: i32, bg: Color) {
+    let area = (16, y, WIDTH - 16, bottom);
+    let fits = |look: &Look| lines(expr, *look, area, TEXT, bg, false) <= bottom;
+    let look = LOOKS.into_iter().find(fits).unwrap_or(LOOKS[3]);
+    lines(expr, look, area, TEXT, bg, true);
+}
+
+/// Écrit `expr` dans un rectangle (gauche, haut, droite, bas) en allant à la ligne entre
+/// deux termes. Les lignes qui dépassent en bas ne sont pas dessinées.
+fn lines(
+    expr: &[u8],
+    look: Look,
+    (left, mut y, right, bottom): (i32, i32, i32, i32),
+    fg: Color,
+    bg: Color,
+    draw: bool,
+) -> i32 {
+    const GAP: i32 = 4;
+    let mut start = 0;
+    while start < expr.len() {
+        let mut end = layout::next_break(expr, start);
+        let mut size = layout::measure(&expr[start..end], look);
+        if size.width > right - left {
+            y = wrap(&expr[start..end], look.large, (left, y, right, bottom), fg, bg, draw) + GAP;
+            start = end;
+            continue;
+        }
+        while end < expr.len() {
+            let next = layout::next_break(expr, end);
+            let longer = layout::measure(&expr[start..next], look);
+            if longer.width > right - left {
+                break;
+            }
+            (end, size) = (next, longer);
+        }
+        if draw && y + size.height() <= bottom {
+            math_at(&expr[start..end], look, left, y + size.up, fg, bg);
+        }
+        y += size.height() + GAP;
+        start = end;
+    }
+    y - GAP
+}
+
+/// Un terme plus long que la ligne : coupé n'importe où, sauf entre un exposant et sa base.
+fn wrap(
+    expr: &[u8],
+    large: bool,
+    (left, top, right, bottom): (i32, i32, i32, i32),
+    fg: Color,
+    bg: Color,
+    draw: bool,
+) -> i32 {
+    let line = if large { 22 } else { 18 };
+    let (mut x, mut y) = (left, top);
+    for p in pieces(expr, Style::Read) {
+        let width = p.width(large);
+        if x + width > right {
+            (x, y) = (left, y + line);
+        }
+        if draw && y + line <= bottom {
+            // Un exposant dépasse de deux pixels au-dessus de la ligne.
+            piece(&p, x, y + 2, large, fg, bg);
+        }
+        x += width;
+    }
+    y + line
+}
+
+const FIELD: i32 = 36;
 
 /// Champ de saisie. Une expression trop longue défile avec le curseur.
 pub fn field<const N: usize>(input: &Input<N>, y: i32, focused: bool) {
@@ -205,18 +314,24 @@ pub fn field<const N: usize>(input: &Input<N>, y: i32, focused: bool) {
     });
     let shift = (cursor - (RIGHT - LEFT)).max(0);
 
-    rect(9, y + 1, WIDTH - 18, 32, BACKGROUND);
-    frame(8, y, WIDTH - 16, 34, if focused { ACCENT } else { LINE });
+    rect(8, y, WIDTH - 16, FIELD, BACKGROUND);
+    // Une fois saisie, la formule est écrite comme sur papier.
+    let done = !focused && fit("", expr, LEFT, (y + 1, RIGHT, y + FIELD - 1), BACKGROUND);
+    // Après la formule, dont le fond peut déborder.
+    frame(8, y, WIDTH - 16, FIELD, if focused { ACCENT } else { LINE });
+    if done {
+        return;
+    }
     let mut x = LEFT - shift;
     for p in pieces(expr, Style::Edit) {
         let width = p.width(true);
         if x >= LEFT && x + width <= RIGHT {
-            piece(&p, x, y + 9, true, TEXT, BACKGROUND);
+            piece(&p, x, y + 10, true, TEXT, BACKGROUND);
         }
         x += width;
     }
     if focused {
-        let (top, height) = if raised { (y + 5, 14) } else { (y + 8, 19) };
+        let (top, height) = if raised { (y + 6, 14) } else { (y + 9, 19) };
         rect(LEFT + cursor - shift, top, 2, height, ACCENT);
     }
 }
