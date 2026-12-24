@@ -109,15 +109,17 @@ SESSIONS = [
     "i/(i-i)!<x!!===",
     "xp2+x+1!4!vvvvvvvv=====",
     # Fautes de saisie, corrigées aussitôt.
-    "x+*2!1T3!!====",
-    "xp2-1!6V3,1!!T====",
+    "x+*2!1T>=3!!====",
+    "xp2-1!6V3,1!!T>=====",
     # Raccourcis de la grille ; 0 n'y fait rien.
     "xp2-5x+6!01=8=3=21!=7====",
     # Les flèches dans la grille, puis les chapitres sans fonction.
     "xp2-5x+6!>>vv^<<v!=<v>^vvv>^^^^v!====",
     "v>^v!2+i!===!==",
     # Aide des touches, par-dessus l'accueil, un tableau et une courbe.
-    "HTT=xp2-5x+6!6HvH=!HoH!>=====",
+    "HTTHxxp2-5x+6!6HvH=!HoH!>=====",
+    # Paramètres, par-dessus l'accueil, la saisie, un tableau et une courbe.
+    "T>v>>>>>>^<!!v!!=xp2-5x+6T!=!6Tv!T>!T^>TH=>=====",
     # Calculs arrêtés : par l'IA, sans elle, un tableau et une inéquation, puis recommencés.
     "lx)/(xp2+1)!8#8====",
     "tx)-1!4#4====",
@@ -128,7 +130,7 @@ SESSIONS = [
     "x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x<<<<<<<<<<!1====",
     # Zoom, curseur libre, thème sombre et historique.
     "xp3-3x+1!3!++>>o>>>^v--<<<======",
-    "Ttx)!6!-o>>>>T-<<<======",
+    "T>=tx)!6!-o>>>>T<=-<<<======",
     "xp2/(xp2+1)!1===((1/2)px+r(x/(x+1)))/(1/x)!!===^v!==",
 ]
 
@@ -283,17 +285,17 @@ def play(keys):
 
 
 def check_save():
-    """Le thème et l'historique reviennent, et les scripts Python restent intacts."""
+    """Les réglages et l'historique reviennent, et les scripts Python restent intacts."""
     with open(sys.argv[1], "rb") as file:
         data = file.read()
     content = b"essai.py\0\1print(1)\0"
     script = struct.pack("<H", 2 + len(content)) + content
-    first = Calculator(data, "Tx+1!!====", script)
+    first = Calculator(data, "T>v>>=x+1!!====", script)
     first.run()
     kept = bytes(first.uc.mem_read(SCRIPTS + 4, SCRIPTS_SIZE))
-    # L'aide, qui montre le thème, l'historique, sa première fonction, puis sa dérivée : sans
+    # Les paramètres, l'historique, sa première fonction, puis sa dérivée : sans
     # l'historique, fermée trop tôt.
-    second = Calculator(data, "HH^!!!====", kept)
+    second = Calculator(data, "T=^!!!====", kept)
     second.run()
     after = bytes(second.uc.mem_read(SCRIPTS + 4, SCRIPTS_SIZE))
     # Seule l'astuce de l'écran de lancement a changé, à côté du bit du thème.
@@ -301,9 +303,16 @@ def check_save():
     changed = [i for i, (a, b) in enumerate(zip(kept, after)) if a != b]
     if not (kept.startswith(script) and changed == [kept.find(name) + len(name) + 2]):
         raise RuntimeError("La zone des scripts Python a été abîmée.")
-    if "clair" not in second.all_texts:
-        raise RuntimeError("Le thème sombre n'a pas été gardé.")
-    print("Thème et historique gardés après la fermeture")
+    if not {"sombre", "violet"} <= set(second.all_texts):
+        raise RuntimeError("Le thème sombre ou la couleur n'a pas été gardé.")
+    # Un fichier d'avant les couleurs : leurs bits, à côté du nombre de fonctions, sont nuls.
+    old = bytearray(kept)
+    old[kept.find(name) + len(name) + 3] &= 7
+    third = Calculator(data, "T=^!!!====", bytes(old))
+    third.run()
+    if not {"sombre", "orange"} <= set(third.all_texts):
+        raise RuntimeError("Un ancien fichier n'est plus lu.")
+    print("Réglages et historique gardés après la fermeture, ancien fichier compris")
 
 
 def check_loading():

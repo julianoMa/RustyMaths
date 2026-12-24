@@ -1,6 +1,6 @@
 //! Couleurs et éléments communs à tous les écrans.
 use core::ffi::CStr;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use rustymaths::input::Input;
 use rustymaths::layout::{self, Canvas, Look};
@@ -13,6 +13,20 @@ use crate::eadk::{self, draw_text, fill_rect, SCREEN_HEIGHT, SCREEN_WIDTH};
 pub struct Color {
     light: eadk::Color,
     dark: eadk::Color,
+    role: Role,
+}
+
+/// D'où viennent les teintes.
+#[derive(Clone, Copy)]
+enum Role {
+    /// D'elles-mêmes.
+    Fixed,
+    /// De la couleur choisie dans les paramètres : voir `Palette`.
+    Accent,
+    Selected,
+    Bar,
+    BarAccent,
+    Tangent,
 }
 
 type Rgb = (u16, u16, u16);
@@ -22,27 +36,101 @@ impl Color {
         Self {
             light: eadk::Color::rgb(light.0, light.1, light.2),
             dark: eadk::Color::rgb(dark.0, dark.1, dark.2),
+            role: Role::Fixed,
         }
+    }
+
+    const fn chosen(role: Role) -> Self {
+        Self { role, ..Self::new((0, 0, 0), (0, 0, 0)) }
     }
 
     fn get(self) -> eadk::Color {
+        let color = match self.role {
+            Role::Fixed => self,
+            Role::Accent => palette().accent,
+            Role::Selected => palette().selected,
+            Role::Bar => palette().bar,
+            Role::BarAccent => palette().bar_accent,
+            // Toujours distincte du curseur de la courbe.
+            Role::Tangent if core::ptr::eq(palette(), &PALETTES[GREEN]) => ORANGE,
+            Role::Tangent => PALETTES[GREEN].accent,
+        };
         if is_dark() {
-            self.dark
+            color.dark
         } else {
-            self.light
+            color.light
         }
     }
 }
 
-static DARK: AtomicBool = AtomicBool::new(false);
+/// Une couleur au choix pour l'application.
+pub struct Palette {
+    pub name: &'static str,
+    pub accent: Color,
+    /// Fond de l'élément choisi.
+    selected: Color,
+    /// Bandeau du titre, et le nom de l'écran dessus.
+    bar: Color,
+    bar_accent: Color,
+}
 
-pub fn is_dark() -> bool {
+const ORANGE: Color = Color::new((176, 58, 16), (255, 150, 95));
+const GREEN: usize = 4;
+
+/// La première est celle d'origine. L'ordre compte : c'est le numéro qui est sauvegardé.
+pub static PALETTES: [Palette; 5] = [
+    Palette {
+        name: "orange",
+        accent: ORANGE,
+        selected: Color::new((255, 225, 205), (88, 52, 32)),
+        bar: Color::new((27, 34, 56), (44, 52, 82)),
+        bar_accent: Color::new((255, 178, 130), (255, 178, 130)),
+    },
+    Palette {
+        name: "rose",
+        accent: Color::new((184, 24, 92), (255, 140, 180)),
+        selected: Color::new((253, 220, 234), (86, 36, 58)),
+        bar: Color::new((62, 20, 44), (80, 34, 60)),
+        bar_accent: Color::new((255, 176, 206), (255, 176, 206)),
+    },
+    Palette {
+        name: "violet",
+        accent: Color::new((112, 48, 190), (196, 160, 255)),
+        selected: Color::new((234, 222, 252), (62, 44, 98)),
+        bar: Color::new((42, 28, 78), (58, 44, 98)),
+        bar_accent: Color::new((212, 190, 255), (212, 190, 255)),
+    },
+    Palette {
+        name: "bleu",
+        accent: Color::new((0, 94, 150), (110, 196, 255)),
+        selected: Color::new((210, 232, 248), (24, 58, 88)),
+        bar: Color::new((14, 44, 72), (28, 62, 94)),
+        bar_accent: Color::new((160, 214, 250), (160, 214, 250)),
+    },
+    Palette {
+        name: "vert",
+        accent: Color::new((20, 106, 58), (112, 214, 152)),
+        selected: Color::new((212, 240, 220), (28, 70, 46)),
+        bar: Color::new((14, 52, 36), (28, 70, 52)),
+        bar_accent: Color::new((160, 232, 188), (160, 232, 188)),
+    },
+];
+
+static DARK: AtomicBool = AtomicBool::new(false);
+static CHOSEN: AtomicU8 = AtomicU8::new(0);
+
+fn is_dark() -> bool {
     DARK.load(Ordering::Relaxed)
 }
 
-/// Change de thème ; il faut ensuite redessiner l'écran.
-pub fn set_dark(dark: bool) {
+pub fn palette() -> &'static Palette {
+    PALETTES.get(CHOSEN.load(Ordering::Relaxed) as usize).unwrap_or(&PALETTES[0])
+}
+
+/// Change de thème et de couleur ; il faut ensuite redessiner l'écran.
+pub fn set_colors(dark: bool, color: u8) {
     DARK.store(dark, Ordering::Relaxed);
+    CHOSEN.store(color, Ordering::Relaxed);
 }
 
 pub const BACKGROUND: Color = Color::new((255, 255, 255), (20, 22, 30));
@@ -51,17 +139,18 @@ pub const LINE: Color = Color::new((205, 209, 220), (70, 76, 96));
 pub const TEXT: Color = Color::new((20, 22, 30), (236, 238, 244));
 pub const MUTED: Color = Color::new((92, 98, 115), (160, 167, 186));
 /// Élément choisi.
-pub const SELECTED: Color = Color::new((255, 225, 205), (88, 52, 32));
-pub const ACCENT: Color = Color::new((176, 58, 16), (255, 150, 95));
-/// Ce qui monte ou est positif, puis ce qui descend ou est négatif.
+pub const SELECTED: Color = Color::chosen(Role::Selected);
+pub const ACCENT: Color = Color::chosen(Role::Accent);
+/// Ce qui monte ou est positif, puis ce qui descend ou est négatif. Ces couleurs ont un
+/// sens : elles ne changent pas avec celle de l'application.
 pub const UP: Color = Color::new((20, 92, 190), (120, 176, 255));
 pub const UP_TINT: Color = Color::new((226, 238, 253), (28, 44, 76));
-pub const DOWN: Color = ACCENT;
+pub const DOWN: Color = ORANGE;
 pub const DOWN_TINT: Color = Color::new((253, 232, 222), (70, 40, 30));
-pub const TANGENT: Color = Color::new((24, 128, 72), (112, 214, 152));
-const BAR: Color = Color::new((27, 34, 56), (44, 52, 82));
+pub const TANGENT: Color = Color::chosen(Role::Tangent);
+const BAR: Color = Color::chosen(Role::Bar);
 const BAR_TEXT: Color = Color::new((255, 255, 255), (255, 255, 255));
-const BAR_ACCENT: Color = Color::new((255, 178, 130), (255, 178, 130));
+const BAR_ACCENT: Color = Color::chosen(Role::BarAccent);
 
 pub const WIDTH: i32 = SCREEN_WIDTH as i32;
 pub const HEIGHT: i32 = SCREEN_HEIGHT as i32;

@@ -16,6 +16,8 @@ mod loading_view;
 #[cfg(target_arch = "wasm32")]
 mod pc;
 #[cfg(any(target_os = "none", target_arch = "wasm32"))]
+mod settings_view;
+#[cfg(any(target_os = "none", target_arch = "wasm32"))]
 mod steps_view;
 #[cfg(any(target_os = "none", target_arch = "wasm32"))]
 mod table_view;

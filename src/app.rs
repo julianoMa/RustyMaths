@@ -5,14 +5,14 @@ use rustymaths::input::Input;
 use rustymaths::memory::Memory;
 use rustymaths::model::Model;
 use rustymaths::query::{self, Task};
-use rustymaths::save;
+use rustymaths::save::{self, Settings};
 use rustymaths::study::{Error, Kind, Mark, Mistake, Relation, Verdict, Workspace};
 use rustymaths::text::Text;
 
 use crate::curve_view::{self, View};
 use crate::eadk::{self, Key, Keys};
 use crate::ui::{self, frame, rect, small, small_right, BACKGROUND, MUTED, PANEL, SELECTED, TEXT};
-use crate::{loading_view, steps_view, table_view};
+use crate::{loading_view, settings_view, steps_view, table_view};
 
 /// Texte inséré par chaque touche.
 #[rustfmt::skip]
@@ -163,11 +163,19 @@ struct Kept {
     uses: u32,
 }
 
-/// Touches et ce qu'elles font, trois lignes par écran concerné. Le thème s'ajoute à la
-/// deuxième ligne.
+/// Ce qui cache l'écran, et le laisse revenir en se fermant.
+#[derive(Clone, Copy)]
+enum Overlay {
+    /// Aide des touches.
+    Help,
+    /// Réglages, et la ligne choisie.
+    Settings(usize),
+}
+
+/// Touches et ce qu'elles font, trois lignes par écran concerné.
 static HELP: [(&str, &str); 12] = [
     ("shift", "Ouvrir ou fermer cette aide"),
-    ("Outils", "Passer au thème "),
+    ("Outils", "Paramètres : thème, couleur"),
     ("Retour", "Revenir, effacer, stopper, quitter"),
     ("Haut", "Accueil : historique"),
     ("1 à 8", "Accueil, après EXE : une question"),
@@ -196,10 +204,8 @@ pub struct App<'a> {
     memory: &'a mut Memory,
     screen: Screen,
     kept: Option<Kept>,
-    /// Astuce de l'écran de lancement.
-    tip: u8,
-    /// L'aide des touches cache l'écran, qui revient quand on la ferme.
-    help: bool,
+    settings: Settings,
+    overlay: Option<Overlay>,
     /// Écran déjà dessiné, pour n'effacer que quand il change.
     drawn: Option<Discriminant<Screen>>,
     /// Ce qu'il y avait autour du champ de saisie : voir `around_field`.
@@ -237,8 +243,8 @@ impl<'a> App<'a> {
             memory,
             screen: Screen::Loading(0),
             kept: None,
-            tip: 0,
-            help: false,
+            settings: Settings::default(),
+            overlay: None,
             drawn: None,
             around: None,
             view: View::EMPTY,
@@ -272,17 +278,16 @@ impl<'a> App<'a> {
     /// Écrit aussitôt ce qui change : Home ferme l'application sans prévenir.
     fn save(&self) {
         if let Some(data) = eadk::saved_data() {
-            save::write(data, ui::is_dark(), self.tip, &self.memory.history);
+            save::write(data, &self.settings, &self.memory.history);
         }
     }
 
-    /// Reprend le thème et l'historique, choisit une astuce, puis dessine.
+    /// Reprend les réglages et l'historique, choisit une astuce, puis dessine.
     pub fn start(&mut self) {
         let saved = eadk::saved_data().and_then(|d| save::read(d, &mut self.memory.history));
-        if let Some((dark, _)) = saved {
-            ui::set_dark(dark);
-        }
-        self.tip = loading_view::pick_tip(saved.map(|(_, tip)| tip), eadk::random());
+        self.settings = saved.unwrap_or_default();
+        self.settings.tip = loading_view::pick_tip(saved.map(|s| s.tip), eadk::random());
+        ui::set_colors(self.settings.dark, self.settings.color);
         // Pour ne pas revoir la même au prochain lancement.
         self.save();
         self.draw();
@@ -331,7 +336,10 @@ impl<'a> App<'a> {
 
     /// Sur le champ f(x) vide, Retour quitte l'application.
     fn can_quit(&self) -> bool {
-        matches!(self.screen, Screen::Home) && !self.help && !self.choosing && self.expr.is_empty()
+        matches!(self.screen, Screen::Home)
+            && self.overlay.is_none()
+            && !self.choosing
+            && self.expr.is_empty()
     }
 
     fn tile(&self) -> &'static Tile {
@@ -370,19 +378,19 @@ impl<'a> App<'a> {
     // --- Clavier ---
 
     fn handle(&mut self, pressed: Keys) {
-        if pressed.contains(Key::Toolbox) {
-            ui::set_dark(!ui::is_dark());
-            self.save();
-            // Tout l'écran change de couleur.
-            self.drawn = None;
-            return;
-        }
-        if self.help || pressed.contains(Key::Shift) {
-            self.help = !self.help;
-            self.drawn = None;
-            return;
-        }
         let enter = pressed.contains(Key::Exe) || pressed.contains(Key::Ok);
+        let toolbox = pressed.contains(Key::Toolbox);
+        if self.overlay.is_some() || toolbox || pressed.contains(Key::Shift) {
+            self.overlay = match self.overlay {
+                Some(Overlay::Settings(row)) => self.handle_settings(row, pressed, enter),
+                _ if toolbox => Some(Overlay::Settings(0)),
+                Some(Overlay::Help) => None,
+                None => Some(Overlay::Help),
+            };
+            // L'écran caché est à redessiner en entier, peut-être dans d'autres couleurs.
+            self.drawn = None;
+            return;
+        }
         let has_steps = self.has_steps();
         match self.screen {
             Screen::Home => self.handle_home(pressed, enter),
@@ -468,6 +476,38 @@ impl<'a> App<'a> {
             },
             Screen::Curve(column) => self.handle_curve(column, pressed),
         }
+    }
+
+    /// La ligne choisie ensuite, ou l'aide, ou rien pour revenir à l'écran.
+    fn handle_settings(&mut self, row: usize, pressed: Keys, enter: bool) -> Option<Overlay> {
+        if pressed.contains(Key::Back) || pressed.contains(Key::Toolbox) {
+            return None;
+        }
+        if pressed.contains(Key::Shift) {
+            return Some(Overlay::Help);
+        }
+        if pressed.contains(Key::Up) {
+            return Some(Overlay::Settings(row.saturating_sub(1)));
+        }
+        if pressed.contains(Key::Down) {
+            return Some(Overlay::Settings((row + 1).min(settings_view::ROWS - 1)));
+        }
+        let (count, choice) = settings_view::choice(&self.settings, row);
+        let next = if enter {
+            (choice + 1) % count
+        } else if pressed.contains(Key::Left) {
+            choice.saturating_sub(1)
+        } else if pressed.contains(Key::Right) {
+            (choice + 1).min(count - 1)
+        } else {
+            choice
+        };
+        if next != choice {
+            settings_view::choose(&mut self.settings, row, next);
+            ui::set_colors(self.settings.dark, self.settings.color);
+            self.save();
+        }
+        Some(Overlay::Settings(row))
     }
 
     fn handle_home(&mut self, pressed: Keys, enter: bool) {
@@ -942,14 +982,15 @@ impl<'a> App<'a> {
 
     fn draw(&mut self) {
         eadk::wait_for_vblank();
-        if self.help {
-            draw_keys();
-            return;
+        match self.overlay {
+            Some(Overlay::Help) => return draw_keys(),
+            Some(Overlay::Settings(row)) => return settings_view::draw(&self.settings, row),
+            None => {}
         }
         let screen = discriminant(&self.screen);
         let changed = self.drawn.replace(screen) != Some(screen);
         if let Screen::Loading(step) = self.screen {
-            loading_view::draw(step, self.tip, changed);
+            loading_view::draw(step, self.settings.tip, changed);
             return;
         }
         if let Screen::Curve(column) = self.screen {
@@ -1389,10 +1430,7 @@ fn draw_keys() {
         for (i, &(key, effect)) in lines.iter().enumerate() {
             let y = top + 2 + 16 * i as i32;
             small(key, 10, y, ui::ACCENT, bg);
-            let end = small(effect, 80, y, TEXT, bg);
-            if effect.ends_with("thème ") {
-                small(if ui::is_dark() { "clair" } else { "sombre" }, end, y, TEXT, bg);
-            }
+            small(effect, 80, y, TEXT, bg);
         }
     }
     ui::help("", "Une touche pour fermer", "");
