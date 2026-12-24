@@ -105,9 +105,11 @@ impl<'a> MatInt4<'a> {
         }
     }
 
-    fn mul(&self, input: &[f32; DIM], out: &mut [f32]) {
+    /// Produit à partir de la ligne `first` ; `out` donne le nombre de lignes.
+    fn mul(&self, first: usize, input: &[f32; DIM], out: &mut [f32]) {
         let scale = self.scale;
-        for (o, row) in out.iter_mut().zip(self.data.chunks_exact(DIM / 2)) {
+        let rows = self.data[first * DIM / 2..].chunks_exact(DIM / 2);
+        for (o, row) in out.iter_mut().zip(rows) {
             let mut acc = 0.0;
             for (&b, x) in row.iter().zip(input.chunks_exact(2)) {
                 acc += ((b & 15) as i32 - 8) as f32 * x[0] * scale
@@ -261,6 +263,8 @@ struct Position {
     slot: usize,
     /// Nombre de cases du cache à regarder.
     n_valid: usize,
+    /// Le token suivant dépend de la sortie ; sinon, seul le cache compte.
+    needs_output: bool,
 }
 
 /// Le modèle ne fait que pointer dans les poids, qui restent en mémoire flash.
@@ -304,7 +308,9 @@ impl<'a> Model<'a> {
             return Err(Failure::TooLong);
         }
         for (i, &token) in prompt.iter().enumerate() {
-            self.forward(state, token, Position { index: i, slot: i, n_valid: i + 1 }, stop)?;
+            let needs_output = i + 1 == prompt.len();
+            let pos = Position { index: i, slot: i, n_valid: i + 1, needs_output };
+            self.forward(state, token, pos, stop)?;
         }
 
         // Le prompt reste en cache, le reste sert de fenêtre glissante.
@@ -318,12 +324,13 @@ impl<'a> Model<'a> {
             let index = prompt.len() + i;
             let slot = prompt.len() + i % window;
             let n_valid = KV_LEN.min(index + 1);
-            self.forward(state, token, Position { index, slot, n_valid }, stop)?;
+            let pos = Position { index, slot, n_valid, needs_output: true };
+            self.forward(state, token, pos, stop)?;
         }
         Err(Failure::TooLong)
     }
 
-    /// Passe un token dans le réseau ; le résultat reste dans `state.x`.
+    /// Passe un token dans le réseau ; le résultat, s'il sert, reste dans `state.x`.
     fn forward(
         &self,
         state: &mut State,
@@ -339,16 +346,23 @@ impl<'a> Model<'a> {
         }
 
         self.embed.row(token as usize, x);
-        for (layer, kv) in self.layers.iter().zip(kv) {
+        for (i, (layer, kv)) in self.layers.iter().zip(kv).enumerate() {
             if stop() {
                 return Err(Failure::Stopped);
             }
             let mut delta = [0.0; DIM];
 
             layer.attn_norm.apply(x, normed);
-            layer.qkv.mul(normed, qkv.as_flattened_mut());
-            attention(kv, qkv, &rope, &pos, normed);
-            layer.attn_out.mul(normed, &mut delta);
+            let [q, k, v] = qkv;
+            layer.qkv.mul(DIM, normed, k);
+            layer.qkv.mul(2 * DIM, normed, v);
+            remember(kv, k, v, &rope, pos.slot);
+            if i + 1 == N_LAYERS && !pos.needs_output {
+                return Ok(());
+            }
+            layer.qkv.mul(0, normed, q);
+            attention(kv, q, &rope, pos.n_valid, normed);
+            layer.attn_out.mul(0, normed, &mut delta);
             add(x, &delta);
 
             layer.ffn_norm.apply(x, normed);
@@ -397,30 +411,37 @@ fn rotate(head: &mut [f32], rope: &[(f32, f32); HALF_HEAD]) {
     }
 }
 
-/// Ajoute K et V du token au cache, puis écrit l'attention de chaque tête.
-fn attention(
+/// Range K et V du token dans la case `slot` du cache.
+fn remember(
     kv: &mut KvLayer,
-    qkv: &mut [[f32; DIM]; 3],
+    k: &mut [f32; DIM],
+    v: &[f32; DIM],
     rope: &[(f32, f32); HALF_HEAD],
-    pos: &Position,
+    slot: usize,
+) {
+    let heads = k.chunks_exact_mut(HEAD_DIM).zip(v.chunks_exact(HEAD_DIM));
+    for (h, (k, v)) in heads.enumerate() {
+        rotate(k, rope);
+        kv.k[slot][h] = KvEntry::new(k);
+        kv.v[slot][h] = KvEntry::new(v);
+    }
+}
+
+/// Écrit l'attention de chaque tête sur les `n_valid` premières cases du cache.
+fn attention(
+    kv: &KvLayer,
+    q: &mut [f32; DIM],
+    rope: &[(f32, f32); HALF_HEAD],
+    n_valid: usize,
     out: &mut [f32; DIM],
 ) {
-    let [q, k, v] = qkv;
-    let heads = q
-        .chunks_exact_mut(HEAD_DIM)
-        .zip(k.chunks_exact_mut(HEAD_DIM))
-        .zip(v.chunks_exact(HEAD_DIM))
-        .zip(out.chunks_exact_mut(HEAD_DIM));
+    let heads = q.chunks_exact_mut(HEAD_DIM).zip(out.chunks_exact_mut(HEAD_DIM));
     let inv_sqrt = 1.0 / math::sqrt(HEAD_DIM as f32);
 
-    for (h, (((q, k), v), out)) in heads.enumerate() {
+    for (h, (q, out)) in heads.enumerate() {
         rotate(q, rope);
-        rotate(k, rope);
-        kv.k[pos.slot][h] = KvEntry::new(k);
-        kv.v[pos.slot][h] = KvEntry::new(v);
-
         let mut weights = [0.0; KV_LEN];
-        let weights = &mut weights[..pos.n_valid];
+        let weights = &mut weights[..n_valid];
         for (w, heads) in weights.iter_mut().zip(&kv.k) {
             let key = &heads[h];
             let mut dot = 0.0;
