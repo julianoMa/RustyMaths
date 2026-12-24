@@ -70,6 +70,7 @@ SESSIONS = [
     "xp2*exp3x)!!!vvvvvvvv^=====",
     "xp3-6xp2+11x-6!v!!vvvvvvvvvvvvvv=====",
     "xp2*sx)!>!!vvvvvvvvvv=====",
+    "lxp2-3x+1)!v!!vvvvvvvvvvvvvv=====",
     "(xp2-4)/(x-2)!v>!2!!vvv=====",
     "((x+1)*exp2x)*sx))/(1+xp2)!!!vvvvvvvvvvvvvvvv=====",
     # Tableaux et courbes.

@@ -1,6 +1,6 @@
 //! Étapes d'une équation f(x) = 0 : factorisation, discriminant, ou fonction
 //! réciproque.
-use super::{abs, number, write_rational, Look, Math, NONE};
+use super::{abs, number, write_rational, Look, Math, Number, NONE};
 use crate::expr::formula::{Rat, RatPoly};
 use crate::expr::{rat_add, rat_mul, Id, Node, MAX_DEGREE};
 use crate::num::Num;
@@ -18,6 +18,16 @@ struct Found {
     len: usize,
     /// Les solutions se répètent : `items` n'en contient que quelques-unes.
     periodic: bool,
+}
+
+/// Ce que donne `coef * g(u) + constante = 0`.
+enum Isolated {
+    /// Ce n'est pas la forme de l'équation.
+    No,
+    /// Déjà résolue, ou sans solution.
+    Done,
+    /// Il reste à résoudre `u` égal à chaque constante.
+    Equal(Id, [Option<Id>; 2]),
 }
 
 impl Found {
@@ -62,12 +72,12 @@ fn inverse((p, q): Rat) -> Option<Rat> {
 }
 
 /// Un nombre dans un calcul : entre parenthèses s'il a un signe ou une barre.
-fn operand(r: Rat) -> Math {
+fn operand(r: Rat) -> Number {
     let text = write_rational(r);
     if r.0 >= 0 && r.1 == 1 {
         return text;
     }
-    let mut out = Math::new();
+    let mut out = Number::new();
     out.push(b"(");
     out.push(text.as_bytes());
     out.push(b")");
@@ -117,34 +127,60 @@ impl Workspace {
         if depth > MAX_DEPTH || !self.exprs.depends_on_x(id) {
             return None;
         }
-        if self.explain_product(id, found, depth)? {
+        if self.explain_product(id, found, depth)? || self.explain_expanded(id, found)? {
             return Some(());
         }
-        if let Some(poly) = self.exact_poly(id) {
-            let node = self.exprs.polynomial_node(&poly);
-            let (before, after) = (self.written(id)?, self.written(node)?);
-            if before.as_bytes() != after.as_bytes() {
-                self.steps.plain("On développe :", &[after.as_bytes(), b"=0"]);
+        match self.explain_isolated(id, found, depth)? {
+            Isolated::No => {}
+            Isolated::Done => return Some(()),
+            Isolated::Equal(u, targets) => {
+                for target in targets.into_iter().flatten() {
+                    if let Some(rest) = self.explain_equal(u, target, found)? {
+                        self.explain_zeros(rest, found, depth + 1)?;
+                    }
+                }
+                return Some(());
             }
-            return self.explain_polynomial(poly, found);
         }
-        if self.explain_isolated(id, found, depth)? {
-            return Some(());
-        }
-        // Peut-être un produit, une fois tout mis en facteur.
+        let factored = self.explain_factored(id)?;
+        self.explain_product(factored, found, depth)?.then_some(())
+    }
+
+    /// Renvoie faux si `id` n'est pas un polynôme.
+    #[inline(never)]
+    fn explain_expanded(&mut self, id: Id, found: &mut Found) -> Option<bool> {
+        let Some(mut poly) = self.exact_poly(id) else { return Some(false) };
+        let node = self.exprs.polynomial_node(&poly);
+        self.explain_rewriting("On développe :", id, node)?;
+        self.explain_polynomial(&mut poly, found).map(|()| true)
+    }
+
+    /// Peut-être un produit, une fois tout mis en facteur.
+    #[inline(never)]
+    fn explain_factored(&mut self, id: Id) -> Option<Id> {
         let factored = self.exprs.simplify(id);
         let factored = self.exprs.tidy(factored);
-        let (before, after) = (self.written(id)?, self.written(factored)?);
-        if before.as_bytes() == after.as_bytes() || !self.is_same(id, after.as_bytes()) {
+        self.explain_rewriting("On factorise :", id, factored)?.then_some(factored)
+    }
+
+    /// Écrit `to = 0`, sauf si `from` s'écrit pareil : renvoie alors faux.
+    #[inline(never)]
+    fn explain_rewriting(&mut self, label: &'static str, from: Id, to: Id) -> Option<bool> {
+        let after = self.written(to)?;
+        if self.written(from)?.as_bytes() == after.as_bytes() {
+            return Some(false);
+        }
+        if !self.is_same(from, after.as_bytes()) {
             return None;
         }
-        self.steps.plain("On factorise :", &[after.as_bytes(), b"=0"]);
-        self.explain_product(factored, found, depth)?.then_some(())
+        self.steps.plain(label, &[after.as_bytes(), b"=0"]);
+        Some(true)
     }
 
     // --- Produits et quotients ---
 
     /// Renvoie faux si `id` n'est pas un produit.
+    #[inline(never)]
     fn explain_product(&mut self, id: Id, found: &mut Found, depth: usize) -> Option<bool> {
         let product = self.exprs.product(id)?;
         let factors = &product.factors[..product.len];
@@ -175,56 +211,69 @@ impl Workspace {
             if half < 0 || !self.exprs.depends_on_x(base) {
                 continue;
             }
-            let text = self.written(base)?;
             let never = match self.exprs.node(base) {
                 Node::Exp(_) => true,
                 Node::Pow(k, _) => self.constant(k).is_some_and(|k| k.sign() > 0),
                 _ => false,
             };
-            if never {
-                self.steps.plain("Une exponentielle n'est jamais nulle :", &[text.as_bytes()]);
-            } else if self.exprs.node(base) == Node::X {
+            if self.exprs.node(base) == Node::X {
                 let label = if above > 1 { "Un facteur nul :" } else { "Donc" };
                 self.steps.plain(label, &[b"x=0"]);
                 found.push(0.0)?;
-            } else {
-                self.steps.title("On résout", &[text.as_bytes(), b"=0"]);
+                continue;
+            }
+            self.explain_factor(base, never)?;
+            if !never {
                 self.explain_zeros(base, found, depth + 1)?;
             }
         }
         Some(true)
     }
 
+    #[inline(never)]
+    fn explain_factor(&mut self, base: Id, never: bool) -> Option<()> {
+        let text = self.written(base)?;
+        if never {
+            self.steps.plain("Une exponentielle n'est jamais nulle :", &[text.as_bytes()]);
+        } else {
+            self.steps.title("On résout", &[text.as_bytes(), b"=0"]);
+        }
+        Some(())
+    }
+
     // --- Polynômes ---
 
+    #[inline(never)]
     fn polynomial_text(&mut self, poly: &RatPoly) -> Option<Math> {
         let node = self.exprs.polynomial_node(poly);
         self.written(node)
     }
 
-    fn explain_polynomial(&mut self, mut poly: RatPoly, found: &mut Found) -> Option<()> {
+    #[inline(never)]
+    fn explain_polynomial(&mut self, poly: &mut RatPoly, found: &mut Found) -> Option<()> {
         let zero = (0, 1);
         loop {
-            let n = degree(&poly);
+            let n = degree(poly);
             if n == 0 {
                 return None;
             }
             let lonely = poly[1..n].iter().all(|c| c.0 == 0);
             if n == 1 || lonely {
-                return self.explain_power(&poly, n, found);
+                return self.explain_power(poly, n, found);
             }
             let root = if poly[0] == zero {
                 zero
             } else if n == 2 {
-                return self.explain_quadratic(&poly, b"x", |_, x| found.push(x.value()));
+                let roots = self.explain_quadratic(poly, b"x")?;
+                return roots.into_iter().flatten().try_for_each(|x| found.push(x.value()));
             } else {
                 let mut trials = (1..=MAX_TRIAL).flat_map(|r| [(r, 1), (-r, 1)]);
-                match trials.find(|&r| horner(&poly, r) == Some(zero)) {
+                match trials.find(|&r| horner(poly, r) == Some(zero)) {
                     Some(root) => root,
-                    None => return self.explain_square(&poly, found),
+                    None => return self.explain_square(poly, found),
                 }
             };
-            let rest = divide(&poly, root)?;
+            let rest = divide(poly, root)?;
             let text = self.polynomial_text(&rest)?;
             if root == zero {
                 self.steps.plain("On met x en facteur :", &[b"x*(", text.as_bytes(), b")=0"]);
@@ -242,11 +291,12 @@ impl Workspace {
             }
             found.push(root.0 as f64)?;
             self.steps.title("Il reste à résoudre", &[text.as_bytes(), b"=0"]);
-            poly = rest;
+            *poly = rest;
         }
     }
 
     /// `a*x^n + c = 0`
+    #[inline(never)]
     fn explain_power(&mut self, poly: &RatPoly, n: usize, found: &mut Found) -> Option<()> {
         let value = rat_mul(negative(poly[0]), inverse(poly[n])?)?;
         let right = write_rational(value);
@@ -264,6 +314,7 @@ impl Workspace {
     }
 
     /// `x^n = value`
+    #[inline(never)]
     fn explain_root(&mut self, value: Rat, n: usize, found: &mut Found) -> Option<()> {
         let y = value.0 as f64 / value.1 as f64;
         if value.0 == 0 {
@@ -292,6 +343,7 @@ impl Workspace {
     }
 
     /// `a*x^4 + b*x^2 + c = 0`, avec `X = x^2`.
+    #[inline(never)]
     fn explain_square(&mut self, poly: &RatPoly, found: &mut Found) -> Option<()> {
         if degree(poly) != 4 || poly[1].0 != 0 || poly[3].0 != 0 {
             return None;
@@ -299,11 +351,7 @@ impl Workspace {
         let mut half = [(0, 1); MAX_DEGREE + 1];
         (half[0], half[1], half[2]) = (poly[0], poly[2], poly[4]);
         self.steps.plain("On pose", &[b"X=x^2"]);
-        let mut squares = [None; 2];
-        self.explain_quadratic(&half, b"X", |i, x| {
-            squares[i] = Some(x);
-            Some(())
-        })?;
+        let squares = self.explain_quadratic(&half, b"X")?;
         for square in squares.into_iter().flatten() {
             let text = number(square)?;
             self.steps.title("On revient à x :", &[b"x^2=", text.as_bytes()]);
@@ -320,13 +368,10 @@ impl Workspace {
         Some(())
     }
 
-    /// Discriminant puis racines ; `add` reçoit le rang et la valeur de chacune.
-    fn explain_quadratic(
-        &mut self,
-        poly: &RatPoly,
-        name: &[u8],
-        mut add: impl FnMut(usize, Num) -> Option<()>,
-    ) -> Option<()> {
+    /// Discriminant puis racines.
+    #[inline(never)]
+    fn explain_quadratic(&mut self, poly: &RatPoly, name: &[u8]) -> Option<[Option<Num>; 2]> {
+        let mut roots = [None; 2];
         let &[c, b, a, ..] = poly;
         let (ta, tb, tc) = (write_rational(a), write_rational(b), write_rational(c));
         self.steps.plain("", &[b"a=", ta.as_bytes(), b",b=", tb.as_bytes(), b",c=", tc.as_bytes()]);
@@ -351,7 +396,7 @@ impl Workspace {
         );
         if delta.0 < 0 {
             self.steps.plain("Δ < 0 : aucune solution réelle.", &[]);
-            return Some(());
+            return Some(roots);
         }
         let double = rat_mul((2, 1), a)?;
         let (below, above) = (operand(double), write_rational(negative(b)));
@@ -360,7 +405,8 @@ impl Workspace {
             self.steps.plain("Δ = 0 : une seule solution.", &[]);
             let root = write_rational(rat_mul(negative(b), inverse(double)?)?);
             self.steps.plain("", &[name, b"=-b/(2*a)=", root.as_bytes()]);
-            return add(0, ratio(negative(b)).div(ratio(double)));
+            roots[0] = Some(ratio(negative(b)).div(ratio(double)));
+            return Some(roots);
         }
         self.steps.plain("Δ > 0 : deux solutions.", &[]);
         let root = ratio(delta).sqrt();
@@ -381,22 +427,23 @@ impl Workspace {
                 exact => (b"=", exact),
             };
             self.steps.plain("", &[name, b"=", plain.as_bytes(), equal, text]);
-            add(i, x)?;
+            roots[i] = Some(x);
         }
-        Some(())
+        Some(roots)
     }
 
     // --- Une seule fonction de x ---
 
-    /// `coef * g(u) + constante = 0`. Renvoie faux si ce n'est pas la forme de `id`.
-    fn explain_isolated(&mut self, id: Id, found: &mut Found, depth: usize) -> Option<bool> {
+    /// `coef * g(u) + constante = 0`
+    #[inline(never)]
+    fn explain_isolated(&mut self, id: Id, found: &mut Found, depth: usize) -> Option<Isolated> {
         let (terms, len) = self.exprs.terms(id)?;
         let (mut left, mut constant) = (None, self.exprs.int(0));
         for &term in terms[..len].iter().rev() {
             if !self.exprs.depends_on_x(term) {
                 constant = self.exprs.add(constant, term);
             } else if left.replace(term).is_some() {
-                return Some(false);
+                return Some(Isolated::No);
             }
         }
         let left = left?;
@@ -407,7 +454,7 @@ impl Workspace {
         for &f in product.factors[..product.len].iter().filter(|f| self.exprs.depends_on_x(f.0)) {
             match varying.get_mut(count) {
                 Some(slot) => *slot = f,
-                None => return Some(false),
+                None => return Some(Isolated::No),
             }
             count += 1;
         }
@@ -418,7 +465,7 @@ impl Workspace {
             _ => None,
         };
         if count > 1 && tangent.is_none() {
-            return Some(false);
+            return Some(Isolated::No);
         }
         let (base, half) = varying[0];
         // g(u), puis sa valeur.
@@ -433,11 +480,11 @@ impl Workspace {
                 let one = self.exprs.int(1);
                 self.exprs.div(one, base)
             }
-            _ => return Some(false),
+            _ => return Some(Isolated::No),
         };
         let coef = self.exprs.div(left, g);
         if self.exprs.depends_on_x(coef) {
-            return Some(false);
+            return Some(Isolated::No);
         }
         let right = self.exprs.negate(constant);
         let right = self.exprs.div(right, coef);
@@ -448,41 +495,43 @@ impl Workspace {
         }
 
         if let Some(u) = tangent {
-            return self.explain_angle(u, Node::Sin(u), true, value, found).map(|()| true);
+            return self
+                .explain_angle(u, Node::Sin(u), true, value, found)
+                .map(|()| Isolated::Done);
         }
         let one = self.exprs.int(1);
         if half == -2 {
             if value.maybe_zero() {
                 self.steps.plain("Un inverse n'est jamais nul : aucune solution.", &[]);
-                return Some(true);
+                return Some(Isolated::Done);
             }
             let target = self.exprs.div(one, right);
             self.steps.rule("On prend l'inverse :", &[b"1/u=k->u=1/k"]);
-            return self.explain_equal(base, target, found, depth).map(|()| true);
+            return Some(Isolated::Equal(base, [Some(target), None]));
         }
         if half == 1 {
             if value.sign() < 0 {
                 self.steps.plain("Une racine n'est jamais négative : aucune solution.", &[]);
-                return Some(true);
+                return Some(Isolated::Done);
             }
             let two = self.exprs.int(2);
             let target = self.exprs.pow(right, two);
             self.steps.rule("On met au carré :", &[b"sqrt(u)=k->u=k^2"]);
-            return self.explain_equal(base, target, found, depth).map(|()| true);
+            return Some(Isolated::Equal(base, [Some(target), None]));
         }
         match self.exprs.node(base) {
             Node::Exp(u) => {
                 if value.sign() <= 0 {
                     self.steps.plain("Une exponentielle est toujours positive :", &[]);
                     self.steps.plain("aucune solution.", &[]);
-                    return Some(true);
+                    return Some(Isolated::Done);
                 }
                 let target = match self.exprs.node(right) {
                     Node::Rat(1, 1) => self.exprs.int(0),
                     _ => self.exprs.insert(Node::Ln(right)),
                 };
                 self.steps.rule("Avec le logarithme :", &[b"exp(u)=k->u=ln(k)"]);
-                self.explain_equal(u, target, found, depth)?;
+                return Some(Isolated::Equal(u, [Some(target), None]));
             }
             Node::Ln(u) => {
                 let target = match self.exprs.node(right) {
@@ -490,35 +539,33 @@ impl Workspace {
                     _ => self.exprs.insert(Node::Exp(right)),
                 };
                 self.steps.rule("Avec l'exponentielle :", &[b"ln(u)=k->u=exp(k)"]);
-                self.explain_equal(u, target, found, depth)?;
+                return Some(Isolated::Equal(u, [Some(target), None]));
             }
             Node::Abs(u) => {
                 if value.sign() < 0 {
                     self.steps.plain("Une valeur absolue n'est jamais négative :", &[]);
                     self.steps.plain("aucune solution.", &[]);
-                    return Some(true);
+                    return Some(Isolated::Done);
                 }
-                self.explain_equal(u, right, found, depth)?;
-                if value.sign() > 0 {
-                    let other = self.exprs.negate(right);
-                    self.explain_equal(u, other, found, depth)?;
-                }
+                let other = (value.sign() > 0).then(|| self.exprs.negate(right));
+                return Some(Isolated::Equal(u, [Some(right), other]));
             }
             node @ (Node::Sin(u) | Node::Cos(u)) => {
                 self.explain_angle(u, node, false, value, found)?;
             }
-            _ => return Some(false),
+            _ => return Some(Isolated::No),
         }
-        Some(true)
+        Some(Isolated::Done)
     }
 
-    /// `u = target`, où `target` est une constante.
-    fn explain_equal(&mut self, u: Id, target: Id, found: &mut Found, depth: usize) -> Option<()> {
+    /// `u = target`, où `target` est une constante. Renvoie ce qui reste à annuler.
+    #[inline(never)]
+    fn explain_equal(&mut self, u: Id, target: Id, found: &mut Found) -> Option<Option<Id>> {
         let value = self.constant(target)?;
         let (left, right) = (self.written(u)?, self.written(target)?);
         if self.exprs.node(u) == Node::X {
             self.steps.plain("Donc", &[b"x=", right.as_bytes()]);
-            return found.push(value.value());
+            return found.push(value.value()).map(|()| None);
         }
         self.steps.title("On résout", &[left.as_bytes(), b"=", right.as_bytes()]);
         let poly = self.exact_poly(u)?;
@@ -534,7 +581,7 @@ impl Workspace {
                 let text = self.written(node)?;
                 self.steps.plain("On regroupe :", &[text.as_bytes(), b"=0"]);
             }
-            return self.explain_zeros(node, found, depth + 1);
+            return Some(Some(node));
         }
         // a*x + b = target
         let shift = self.rational(poly[0]);
@@ -544,10 +591,11 @@ impl Workspace {
         let text = self.written(x)?;
         self.steps.plain("Donc", &[b"x=", text.as_bytes()]);
         let x = self.constant(x)?;
-        found.push(x.value())
+        found.push(x.value()).map(|()| None)
     }
 
     /// `sin(u)`, `cos(u)` ou `tan(u)` égal à `value`, avec u affine.
+    #[inline(never)]
     fn explain_angle(
         &mut self,
         u: Id,

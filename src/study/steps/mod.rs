@@ -25,6 +25,8 @@ const MAX_TEXT: usize = 4000;
 
 /// Une formule, de la même taille qu'une réponse.
 type Math = Text<168>;
+/// Un nombre : les formules entières prennent trop de place sur la pile.
+type Number = Text<48>;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Look {
@@ -151,6 +153,7 @@ impl Workspace {
     // --- Outils communs ---
 
     /// Écrit une expression.
+    #[inline(never)]
     fn written(&self, id: Id) -> Option<Math> {
         let mut out = Math::new();
         self.exprs.write(id, &mut out, 0)?;
@@ -158,6 +161,7 @@ impl Workspace {
     }
 
     /// Écrit la dérivée d'une expression, comme dans les réponses.
+    #[inline(never)]
     fn derivative(&mut self, id: Id) -> Option<Math> {
         let mut out = Math::new();
         self.exprs.write_derivative(id, &mut out)?;
@@ -165,6 +169,7 @@ impl Workspace {
     }
 
     /// Relit `text` et vérifie que c'est la dérivée de `id`.
+    #[inline(never)]
     fn is_derivative(&mut self, id: Id, text: &[u8]) -> bool {
         let mark = self.exprs.mark();
         let verdict = self.check_function(Task::Derive, id, text);
@@ -173,6 +178,7 @@ impl Workspace {
     }
 
     /// Écrit une primitive, sans la constante.
+    #[inline(never)]
     fn antiderivative(&mut self, id: Id) -> Option<Math> {
         let mut out = Math::new();
         self.exprs.write_primitive(id, &mut out)?;
@@ -188,6 +194,7 @@ impl Workspace {
     }
 
     /// Relit `text` et vérifie que c'est la même fonction que `id`.
+    #[inline(never)]
     fn is_same(&mut self, id: Id, text: &[u8]) -> bool {
         let mark = self.exprs.mark();
         let same = match self.exprs.parse_answer(text) {
@@ -199,6 +206,7 @@ impl Workspace {
     }
 
     /// Le rapport `a/b`, s'il est constant et rationnel.
+    #[inline(never)]
     fn ratio(&mut self, a: Id, b: Id) -> Option<(i64, i64)> {
         let (mut found, mut count) = (None, 0);
         for x in SAMPLES {
@@ -228,7 +236,11 @@ impl Workspace {
         self.exprs.insert(Node::Rat(p, q))
     }
 
+    // Les fonctions `#[inline(never)]` gardent leurs formules hors de la pile de
+    // celles qui les appellent.
+
     /// Coefficients exacts d'un polynôme, même écrit avec des divisions.
+    #[inline(never)]
     fn exact_poly(&mut self, id: Id) -> Option<RatPoly> {
         if let Some(poly) = self.exprs.exact_polynomial(id, 0) {
             return Some(poly);
@@ -246,14 +258,14 @@ impl Workspace {
 }
 
 /// Un nombre, sous sa forme exacte ou arrondie.
-fn number(y: Num) -> Option<Math> {
-    let mut out = Math::new();
+fn number(y: Num) -> Option<Number> {
+    let mut out = Number::new();
     push_value(y, &mut out).ok()?;
     Some(out)
 }
 
-fn write_rational((p, q): (i64, i64)) -> Math {
-    let mut out = Math::new();
+fn write_rational((p, q): (i64, i64)) -> Number {
+    let mut out = Number::new();
     push_int(p, &mut out);
     if q != 1 {
         out.push(b"/");

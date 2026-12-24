@@ -1,7 +1,7 @@
 //! Étapes d'une limite : continuité, simplification, termes dominants, croissances
 //! comparées ou opérations sur les limites.
 use super::solve::{degree, divide};
-use super::{abs, fill, number, Math, NONE};
+use super::{abs, fill, number, Number, NONE};
 use crate::expr::formula::RatPoly;
 use crate::expr::{Id, Node, NodeSet, MAX_DEGREE};
 use crate::num::Num;
@@ -9,8 +9,8 @@ use crate::study::check::{agree, trim};
 use crate::study::{Limit, Point, Side, Workspace};
 
 /// Écrit une limite ; un zéro garde son signe.
-fn target(limit: Limit, zero: i8) -> Option<Math> {
-    let mut out = Math::new();
+fn target(limit: Limit, zero: i8) -> Option<Number> {
+    let mut out = Number::new();
     match limit {
         Limit::Infinite(1) => out.push(b"oo"),
         Limit::Infinite(_) => out.push(b"-oo"),
@@ -415,7 +415,7 @@ impl Workspace {
 }
 
 /// Le signe égal, déjà compris dans `≈`.
-fn equal(value: &Math) -> &'static [u8] {
+fn equal(value: &Number) -> &'static [u8] {
     if value.as_bytes().starts_with(b"~") {
         b""
     } else {
