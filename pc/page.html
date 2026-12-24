@@ -131,6 +131,7 @@
     <dt>Entrée</dt><dd>EXE</dd>
     <dt>Échap</dt><dd>Retour</dd>
     <dt>O</dt><dd>OK</dd>
+    <dt>H</dt><dd>shift (aide des touches)</dd>
     <dt>B</dt><dd>boîte à outils (thème sombre)</dd>
     <dt>V, X, P, I</dt><dd>var, x, π, i</dd>
     <dt>S, C, T</dt><dd>sin, cos, tan</dd>
@@ -160,7 +161,7 @@ const TOUCHES = {
     [5, trace("M9 6l-4 4 4 4M5 10h9a5 5 0 0 1 0 10h-3"), "Retour", ["Escape"]],
   ],
   fonctions: [
-    [12, "shift", "Shift", [], "jaune"], [13, "alpha", "Alpha", []],
+    [12, "shift", "Shift : aide des touches", ["h"], "jaune"], [13, "alpha", "Alpha", []],
     [14, "<span><i>x</i>,<i>n</i>,<i>t</i></span>", "x", ["x"]], [15, "var", "Var", ["v"]],
     [16, trace("M4 9h16v10H4zM9 9V6h6v3M4 13.5h16M12 12v3"), "Boîte à outils", ["b"]],
     [17, trace("M9 6h11v12H9l-5-6zM12.5 10l4 4M16.5 10l-4 4"), "Effacer", ["Backspace"]],

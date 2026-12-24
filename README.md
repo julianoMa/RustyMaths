@@ -105,6 +105,9 @@ du second degré donnent aussi leurs solutions complexes quand le discriminant e
 **Reprendre une fonction.** Sur le champ `f(x)`, la flèche `↑` ouvre l'historique des sept
 dernières fonctions étudiées.
 
+**Retrouver une touche.** La touche `shift` affiche l'aide de toutes les touches, sur un seul
+écran. Appuie sur n'importe quelle touche pour revenir où tu étais.
+
 **Changer de thème.** La touche boîte à outils passe du thème clair au thème sombre, sur
 tous les écrans.
 

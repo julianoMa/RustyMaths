@@ -98,6 +98,12 @@ const [page_pc, dossier] = process.argv.slice(2);
   await touches("6");
   await ecran("raccourci");
 
+  // L'aide des touches, ouverte puis fermée.
+  await touches("h");
+  await ecran("aide");
+  await touches("Escape");
+  await ecran("aide-fermee");
+
   // Fractions et puissances pendant la frappe, avec une case vide puis le curseur au milieu.
   await relancer();
   await page.keyboard.type("x^(1/2)+(x+1)/");

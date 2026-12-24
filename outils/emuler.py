@@ -47,9 +47,9 @@ WIDTH, HEIGHT = 320, 240
 SLOT_B, SYSTEM_RAM, SCRIPTS, SCRIPTS_SIZE = 0x90420000, 0x24000000, 0x24010000, 43008
 PUSH_RECT, VBLANK, SCAN, SLEEP = 0x14, 0x15, 0x22, 0x31
 
-# `!` est EXE, `o` OK, `T` la boîte à outils, `=` Retour, `p` la puissance, `P` pi, `V` Var ; `e l s c t r` écrivent
+# `!` est EXE, `o` OK, `T` la boîte à outils, `H` shift, `=` Retour, `p` la puissance, `P` pi, `V` Var ; `e l s c t r` écrivent
 # exp( ln( sin( cos( tan( sqrt(.
-KEYS = dict(zip("i<^v>oT=!xVelpsctPr", [21, 0, 1, 2, 3, 4, 16, 5, 52, 14, 15, 18, 19, 23, 24, 25, 26, 27, 28]))
+KEYS = dict(zip("i<^v>oTH=!xVelpsctPr", [21, 0, 1, 2, 3, 4, 16, 12, 5, 52, 14, 15, 18, 19, 23, 24, 25, 26, 27, 28]))
 KEYS |= dict(zip("789()456*/123+-0.,", [30, 31, 32, 33, 34, 36, 37, 38, 39, 40, 42, 43, 44, 45, 46, 48, 49, 22]))
 
 # Chaque calcul part d'une application neuve et la quitte avec Retour.
@@ -103,6 +103,8 @@ SESSIONS = [
     "xp2-1!vv!V3,1!!T====",
     # Raccourcis de la grille ; 9 et 0 n'y font rien.
     "xp2-5x+6!901=2=6=81!=4====",
+    # Aide des touches, par-dessus l'accueil, un tableau et une courbe.
+    "HTT=xp2-5x+6!5HvH=!HoH!>=====",
     # Fractions modifiées au milieu, et une expression qui défile.
     "1/(1/(1/x+1)+2)<<<<<<<<<<<x>>>>>>!!====",
     "x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x+x<<<<<<<<<<!!====",
@@ -248,8 +250,9 @@ def check_save():
     first = Calculator(data, "Tx+1!!====", script)
     first.run()
     kept = bytes(first.uc.mem_read(SCRIPTS + 4, SCRIPTS_SIZE))
-    # L'historique, sa première fonction, puis sa dérivée : sans lui, fermée trop tôt.
-    second = Calculator(data, "^!!!====", kept)
+    # L'aide, qui montre le thème, l'historique, sa première fonction, puis sa dérivée : sans
+    # l'historique, fermée trop tôt.
+    second = Calculator(data, "HH^!!!====", kept)
     second.run()
     after = bytes(second.uc.mem_read(SCRIPTS + 4, SCRIPTS_SIZE))
     if not (kept.startswith(script) and kept == after and b"rustymaths.sav" in kept):

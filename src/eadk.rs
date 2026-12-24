@@ -43,6 +43,7 @@ pub enum Key {
     Ok = 4,
     Back = 5,
     Home = 6,
+    Shift = 12,
     Xnt = 14,
     Var = 15,
     Toolbox = 16,

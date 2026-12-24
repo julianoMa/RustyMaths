@@ -4,7 +4,6 @@ use core::mem::{discriminant, Discriminant};
 use rustymaths::input::Input;
 use rustymaths::memory::Memory;
 use rustymaths::model::Model;
-use rustymaths::pretty::SMALL;
 use rustymaths::query::{self, Task};
 use rustymaths::save;
 use rustymaths::study::{Error, Kind, Mark, Mistake, Relation, Verdict};
@@ -98,6 +97,23 @@ enum Screen {
     Curve(usize),
 }
 
+/// Touches et ce qu'elles font, trois lignes par écran concerné. Le thème s'ajoute à la
+/// deuxième ligne.
+static HELP: [(&str, &str); 12] = [
+    ("shift", "Ouvrir ou fermer cette aide"),
+    ("Outils", "Passer au thème "),
+    ("Retour", "Revenir, effacer ou quitter"),
+    ("Haut", "Accueil : historique"),
+    ("1 à 8", "Accueil : ouvrir une question"),
+    ("i", "Accueil : nombres complexes"),
+    ("EXE", "Résultat : étapes, tableau, courbe"),
+    ("Var", "Résultat : autre point ou bornes"),
+    ("Var", "Point ou bornes : écrire ∞"),
+    ("+ et -", "Courbe : zoomer, dézoomer"),
+    ("OK", "Courbe : curseur libre"),
+    ("Haut, Bas", "Courbe : déplacer la vue"),
+];
+
 /// Répétition des flèches et de l'effacement, en tours de boucle de 50 ms.
 const REPEAT_DELAY: u32 = 8;
 /// Temps laissé au système pour fermer l'application.
@@ -107,6 +123,8 @@ pub struct App<'a> {
     model: Model<'a>,
     memory: &'a mut Memory,
     screen: Screen,
+    /// L'aide des touches cache l'écran, qui revient quand on la ferme.
+    help: bool,
     /// Écran déjà dessiné, pour n'effacer que quand il change.
     drawn: Option<Discriminant<Screen>>,
     /// Partie visible de la courbe.
@@ -135,6 +153,7 @@ impl<'a> App<'a> {
             model,
             memory,
             screen: Screen::Home,
+            help: false,
             drawn: None,
             view: View::EMPTY,
             shown: (0, View::EMPTY),
@@ -208,7 +227,7 @@ impl<'a> App<'a> {
 
     /// Sur le champ f(x) vide, Retour quitte l'application.
     fn can_quit(&self) -> bool {
-        matches!(self.screen, Screen::Home) && !self.choosing && self.expr.is_empty()
+        matches!(self.screen, Screen::Home) && !self.help && !self.choosing && self.expr.is_empty()
     }
 
     fn question(&self) -> Question {
@@ -236,6 +255,11 @@ impl<'a> App<'a> {
             ui::set_dark(!ui::is_dark());
             self.save();
             // Tout l'écran change de couleur.
+            self.drawn = None;
+            return;
+        }
+        if self.help || pressed.contains(Key::Shift) {
+            self.help = !self.help;
             self.drawn = None;
             return;
         }
@@ -665,6 +689,10 @@ impl<'a> App<'a> {
 
     fn draw(&mut self) {
         eadk::wait_for_vblank();
+        if self.help {
+            draw_keys();
+            return;
+        }
         let screen = discriminant(&self.screen);
         let changed = self.drawn.replace(screen) != Some(screen);
         if let Screen::Curve(column) = self.screen {
@@ -808,9 +836,7 @@ impl<'a> App<'a> {
         if self.choosing {
             ui::help("EXE ou 1-8 : ouvrir", "", "Retour : modifier f(x)");
         } else if self.can_quit() {
-            let theme = if ui::is_dark() { "clair" } else { "sombre" };
-            ui::help("Outils : thème", "", "Retour : quitter");
-            small(theme, 8 + 15 * SMALL, ui::BOTTOM + 3, MUTED, PANEL);
+            ui::help("shift : aide", "", "Retour : quitter");
         } else {
             ui::help("EXE : choisir", "", "Retour : effacer");
         }
@@ -971,6 +997,27 @@ impl<'a> App<'a> {
         let (left, middle) = if detail.is_empty() { (steps, "") } else { (detail, steps) };
         ui::help(left, middle, "Retour : fermer");
     }
+}
+
+/// Aide des touches, sur un seul écran.
+fn draw_keys() {
+    const GROUP: i32 = 50;
+    ui::clear();
+    ui::title("Aide");
+    for (group, lines) in HELP.chunks(3).enumerate() {
+        let top = ui::TOP + 1 + GROUP * group as i32;
+        let bg = if group % 2 == 0 { PANEL } else { BACKGROUND };
+        rect(0, top, ui::WIDTH, GROUP, bg);
+        for (i, &(key, effect)) in lines.iter().enumerate() {
+            let y = top + 2 + 16 * i as i32;
+            small(key, 10, y, ui::ACCENT, bg);
+            let end = small(effect, 80, y, TEXT, bg);
+            if effect.ends_with("thème ") {
+                small(if ui::is_dark() { "clair" } else { "sombre" }, end, y, TEXT, bg);
+            }
+        }
+    }
+    ui::help("", "Une touche pour fermer", "");
 }
 
 /// Bandeau sous la réponse : peut-on s'y fier ?
