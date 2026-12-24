@@ -1,54 +1,44 @@
 //! Dessin d'un tableau de signe ou de variation, avec le détail d'une colonne.
-use core::ffi::CStr;
-
-use rustymaths::study::{Column, Kind, Mark, Table, Value, Zone};
+use rustymaths::pretty;
+use rustymaths::study::{Column, Kind, Mark, Table, Value, Workspace, Zone, MAX_COLUMNS};
 use rustymaths::text::Text;
 
-use crate::eadk::{draw_text, fill_rect, Color, SCREEN_WIDTH};
+use crate::curve_view::{self, Area, Samples};
+use crate::eadk::Color;
+use crate::ui::{
+    self, rect, small, BACKGROUND, LINE as BORDER, MUTED, PANEL, SELECTED, TEXT, WIDTH,
+};
 
-const BLACK: Color = Color(0x0000);
-const WHITE: Color = Color(0xFFFF);
-const GRAY: Color = Color(0x8410);
-const HATCH: Color = Color(0xC618);
-const BLUE: Color = Color(0x1A33);
-const SELECTED: Color = Color(0xFE8C);
-const DETAIL: Color = Color(0xC7F8);
+const HATCH: Color = Color::rgb(198, 198, 198);
 
 /// Dimensions d'un caractère en petite police.
-const CHAR: i32 = 7;
+const CHAR: i32 = pretty::SMALL;
 const LINE: i32 = 14;
 
 /// Lignes du tableau, de haut en bas.
-const TOP: i32 = 44;
-const X_ROW: i32 = 20;
+const TOP: i32 = 46;
+const X_ROW: i32 = 22;
 const SIGN_ROW: i32 = 22;
-const VALUE_ROW: i32 = 82;
+/// Flèches, ou tracé sous un tableau de signe.
+const VALUE_ROW: i32 = 76;
+const SIGN_TOP: i32 = TOP + X_ROW;
+const VALUE_TOP: i32 = SIGN_TOP + SIGN_ROW;
+const TABLE_BOTTOM: i32 = VALUE_TOP + VALUE_ROW;
 /// Largeur des noms de lignes.
 const NAMES: i32 = 46;
-const RIGHT: i32 = SCREEN_WIDTH as i32 - 2;
+const RIGHT: i32 = WIDTH - 5;
 /// Largeur minimale d'une zone, pour le signe et la flèche.
 const ZONE: i32 = 26;
-const DETAIL_TOP: i32 = 172;
-const MAX_CHARS: usize = 44;
+const DETAIL_TOP: i32 = 171;
 
 type Label = Text<16>;
 
-fn rect(x: i32, y: i32, width: i32, height: i32, color: Color) {
-    if width > 0 && height > 0 {
-        fill_rect(x as u16, y as u16, width as u16, height as u16, color);
-    }
-}
-
-fn text(text: &[u8], x: i32, y: i32, fg: Color, bg: Color) {
-    let mut line = Text::<48>::new();
-    line.push(&text[..text.len().min(MAX_CHARS)]);
-    if let Ok(line) = CStr::from_bytes_with_nul(line.as_bytes_with_nul()) {
-        draw_text(line, x as u16, y as u16, false, fg, bg);
-    }
+fn label(text: &Label, x: i32, y: i32, bg: Color) {
+    ui::math(text.as_bytes(), x, y, false, TEXT, bg);
 }
 
 fn width(label: &Label) -> i32 {
-    label.len() as i32 * CHAR
+    pretty::width(label.as_bytes(), false)
 }
 
 /// Valeur en quelques caractères ; `~` annonce un arrondi.
@@ -182,133 +172,215 @@ fn level(table: &Table, column: usize, side: usize) -> (i32, i32) {
 /// Haut du texte d'une valeur dans la ligne de f.
 fn value_y(table: &Table, column: usize, side: usize) -> i32 {
     let (rank, count) = level(table, column, side);
-    let top = TOP + X_ROW + SIGN_ROW + 4;
-    let height = VALUE_ROW - LINE - 7;
-    top + height * (count - rank) / count
+    let height = VALUE_ROW - LINE - 9;
+    VALUE_TOP + 5 + height * (count - rank) / count
 }
 
-/// Titre, tableau et détail de la colonne `selected`.
-pub fn draw(table: &Table, expr: &[u8], selected: usize) {
+/// Colonnes affichées et abscisse de leur axe à l'écran.
+struct Layout {
+    first: usize,
+    last: usize,
+    axes: [i32; MAX_COLUMNS],
+}
+
+impl Layout {
+    fn new(table: &Table, selected: usize) -> Self {
+        // Première colonne à afficher : la plus à gauche qui montre `selected`.
+        let mut first = 0;
+        while visible(table, first).0 < selected {
+            first += 1;
+        }
+        let (last, used) = visible(table, first);
+        let mut layout = Self { first, last, axes: [0; MAX_COLUMNS] };
+        if table.kind == Kind::Sign && layout.to_scale(table) {
+            return layout;
+        }
+
+        let gaps = (last - first) as i32;
+        let spare = if gaps > 0 { (RIGHT - NAMES - used) / gaps } else { 0 };
+        let mut edge = NAMES;
+        for i in first..=last {
+            let cell = Cell::new(&table.columns()[i], table.kind);
+            layout.axes[i] = edge + cell.before;
+            edge = layout.axes[i] + cell.after + ZONE + spare;
+        }
+        layout
+    }
+
+    /// Place les colonnes à l'échelle, pour que le tracé ne soit pas déformé.
+    /// Faux si elles ne tiennent pas toutes ainsi.
+    fn to_scale(&mut self, table: &Table) -> bool {
+        let columns = table.columns();
+        if self.first > 0 || self.last + 1 < columns.len() || columns.len() < 2 {
+            return false;
+        }
+        let cell = |i: usize| Cell::new(&columns[i], table.kind);
+        let (low, high) = curve_view::window(table);
+        let (left, right) = (NAMES + cell(0).before, RIGHT - cell(self.last).after);
+        let scale = (right - left) as f64 / (high - low);
+        for i in 0..columns.len() {
+            self.axes[i] = left + ((columns[i].at.clamp(low, high) - low) * scale) as i32;
+            if i > 0 && self.axes[i] - self.axes[i - 1] < cell(i - 1).after + ZONE + cell(i).before
+            {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Abscisse de la fonction au pixel `px` : à l'échelle entre deux colonnes.
+    fn x_at(&self, table: &Table, px: i32) -> Option<f64> {
+        let columns = table.columns();
+        let (low, high) = curve_view::window(table);
+        let at = |i: usize| columns[i].at.clamp(low, high);
+        if self.first == self.last {
+            return None;
+        }
+        // Le tracé continue jusqu'au bord quand l'intervalle est infini.
+        if (px < self.axes[self.first] && columns[self.first].at.is_finite())
+            || (px > self.axes[self.last] && columns[self.last].at.is_finite())
+        {
+            return None;
+        }
+        let i = (self.first..self.last - 1).find(|&i| px < self.axes[i + 1]);
+        let i = i.unwrap_or(self.last - 1);
+        let ratio = (px - self.axes[i]) as f64 / (self.axes[i + 1] - self.axes[i]) as f64;
+        Some(at(i) + ratio * (at(i + 1) - at(i)))
+    }
+}
+
+/// Expression, tableau et détail de la colonne `selected`.
+pub fn draw(work: &mut Workspace, expr: &[u8], interval: &[u8], selected: usize) {
+    let layout = Layout::new(work.table(), selected);
+    let (first, last) = (layout.first, layout.last);
+
+    ui::clear();
+    draw_heading(work.table(), expr, interval, last + 1 < work.table().columns().len());
+    let table = work.table();
     let columns = table.columns();
     let variation = table.kind == Kind::Variation;
-    let bottom = TOP + X_ROW + SIGN_ROW + if variation { VALUE_ROW } else { 0 };
 
-    rect(0, 22, SCREEN_WIDTH as i32, 200, WHITE);
-    let mut title = Text::<128>::new();
-    title.push(b"f(x)=");
-    title.push(expr);
-    text(title.as_bytes(), 6, 26, BLACK, WHITE);
-
-    // Première colonne à afficher : la plus à gauche qui montre `selected`.
-    let mut first = 0;
-    while visible(table, first).0 < selected {
-        first += 1;
+    // Fonds : signes, puis colonne choisie.
+    for i in first..last {
+        draw_tint(table, i, layout.axes[i], layout.axes[i + 1]);
     }
-    let (last, used) = visible(table, first);
-    let gaps = (last - first) as i32;
-    let spare = if gaps > 0 { (RIGHT - NAMES - used) / gaps } else { 0 };
+    let cell = Cell::new(&columns[selected], table.kind);
+    let left = (layout.axes[selected] - cell.before).max(NAMES);
+    let right = (layout.axes[selected] + cell.after).min(RIGHT);
+    let height = if variation { TABLE_BOTTOM - TOP } else { X_ROW };
+    rect(left, TOP, right - left, height, SELECTED);
 
     // Cadre et noms des lignes.
-    let sign_y = TOP + X_ROW;
-    let value_top = sign_y + SIGN_ROW;
-    text(b"x", 20, TOP + 4, BLACK, WHITE);
-    text(if variation { b"f'(x)" } else { b"f(x)" }, 6, sign_y + 5, BLACK, WHITE);
-    if variation {
-        text(b"f(x)", 6, value_top + 34, BLACK, WHITE);
-        rect(2, value_top, RIGHT - 2, 1, BLACK);
+    ui::frame(4, TOP, WIDTH - 8, TABLE_BOTTOM - TOP + 1, BORDER);
+    rect(4, SIGN_TOP, WIDTH - 8, 1, BORDER);
+    rect(4, VALUE_TOP, WIDTH - 8, 1, BORDER);
+    rect(NAMES - 1, TOP, 1, TABLE_BOTTOM - TOP, BORDER);
+    let [sign, value] = if variation { ["f'(x)", "f(x)"] } else { ["f(x)", "tracé"] };
+    for (name, y) in [("x", TOP + 4), (sign, SIGN_TOP + 4), (value, VALUE_TOP + 31)] {
+        small(name, 25 - ui::small_width(name) / 2, y, MUTED, BACKGROUND);
     }
-    rect(2, sign_y, RIGHT - 2, 1, BLACK);
-    rect(2, TOP, RIGHT - 2, 1, BLACK);
-    rect(2, bottom, RIGHT - 1, 1, BLACK);
-    rect(2, TOP, 1, bottom - TOP, BLACK);
-    rect(RIGHT, TOP, 1, bottom - TOP, BLACK);
-    rect(NAMES - 2, TOP, 1, bottom - TOP, BLACK);
 
-    let mut previous: Option<(i32, Cell)> = None;
-    let mut axis = NAMES;
-    for (i, column) in columns.iter().enumerate().take(last + 1).skip(first) {
-        let cell = Cell::new(column, table.kind);
-        axis += match &previous {
-            None => cell.before,
-            Some((_, left)) => left.after + ZONE + spare + cell.before,
-        };
-        if let Some((left_axis, left)) = &previous {
-            draw_zone(table, i - 1, *left_axis, left, axis, &cell);
+    for i in first..=last {
+        let cell = Cell::new(&columns[i], table.kind);
+        if i > first {
+            let before = Cell::new(&columns[i - 1], table.kind);
+            draw_zone(table, i - 1, layout.axes[i - 1], &before, layout.axes[i], &cell);
         }
-        draw_column(table, i, axis, &cell, i == selected);
-        previous = Some((axis, cell));
+        draw_column(table, i, layout.axes[i], &cell, i == selected);
     }
-
-    // Colonnes cachées de part et d'autre.
     if first > 0 {
-        text(b"<", NAMES - 10, TOP + 4, BLUE, WHITE);
+        small("<", NAMES - 10, TOP + 4, ui::ACCENT, BACKGROUND);
     }
-    if last + 1 < columns.len() {
-        text(b">", RIGHT - 8, TOP - 16, BLUE, WHITE);
+    if !variation {
+        draw_sketch(work, &layout, selected);
     }
-    draw_detail(table, selected);
+    draw_detail(work.table(), selected);
+}
+
+/// Expression, et intervalle d'étude s'il est borné.
+fn draw_heading(table: &Table, expr: &[u8], interval: &[u8], more: bool) {
+    let mut right = WIDTH - 8;
+    if more {
+        small(">", right - CHAR, 26, ui::ACCENT, BACKGROUND);
+        right -= 2 * CHAR;
+    }
+    let interval = if table.restricted { b"0,2pi" } else { interval };
+    if !interval.is_empty() {
+        let x = right - pretty::width(interval, false) - 6 * CHAR;
+        let end = small("sur [", x, 26, MUTED, BACKGROUND);
+        let end = ui::math(interval, end, 26, false, MUTED, BACKGROUND);
+        small("]", end, 26, MUTED, BACKGROUND);
+        right = x - CHAR;
+    }
+    ui::formula("f(x)=", expr, 24, right);
+}
+
+/// Fond d'une zone : bleu ou rouille selon le signe, hachures hors du domaine.
+fn draw_tint(table: &Table, i: usize, from: i32, to: i32) {
+    let tint = match table.zones()[i] {
+        Zone::Sign(1) => ui::UP_TINT,
+        Zone::Sign(-1) => ui::DOWN_TINT,
+        Zone::Sign(_) => return,
+        Zone::Undefined => {
+            for x in (from + 3..to - 2).step_by(4) {
+                rect(x, SIGN_TOP, 2, TABLE_BOTTOM - SIGN_TOP, HATCH);
+            }
+            return;
+        }
+    };
+    // Les colonnes infinies n'ont pas d'axe : le fond va jusqu'au bord.
+    let columns = table.columns();
+    let from = if columns[i].at.is_infinite() { NAMES } else { from };
+    let to = if columns[i + 1].at.is_infinite() { RIGHT } else { to };
+    let sketch = if table.kind == Kind::Sign { VALUE_ROW } else { 0 };
+    rect(from, SIGN_TOP, to - from, SIGN_ROW + sketch, tint);
 }
 
 fn draw_column(table: &Table, i: usize, axis: i32, cell: &Cell, selected: bool) {
-    let sign_y = TOP + X_ROW;
-    let bg = if selected { SELECTED } else { WHITE };
-    let x = axis - width(&cell.x) / 2;
-    rect(x - 2, TOP + 2, width(&cell.x) + 4, X_ROW - 3, bg);
-    text(cell.x.as_bytes(), x, TOP + 4, BLACK, bg);
+    let bg = if selected { SELECTED } else { BACKGROUND };
+    label(&cell.x, axis - width(&cell.x) / 2, TOP + 4, bg);
 
     let double_bar = |y: i32, height: i32| {
-        rect(axis - 1, y, 1, height, BLACK);
-        rect(axis + 1, y, 1, height, BLACK);
+        rect(axis - 1, y, 1, height, TEXT);
+        rect(axis + 1, y, 1, height, TEXT);
     };
     match cell.column.mark {
         Mark::Plain => {}
         Mark::Zero => {
-            rect(axis, sign_y + 1, 1, SIGN_ROW - 1, GRAY);
-            text(b"0", axis - 3, sign_y + 5, BLACK, WHITE);
+            let bg = if table.kind == Kind::Variation { bg } else { BACKGROUND };
+            rect(axis - 5, SIGN_TOP + 1, 11, SIGN_ROW - 1, bg);
+            small("0", axis - 3, SIGN_TOP + 4, TEXT, bg);
         }
-        Mark::Undefined => double_bar(sign_y + 1, SIGN_ROW - 1),
+        Mark::Undefined => double_bar(SIGN_TOP + 1, SIGN_ROW - 1),
     }
 
     if table.kind == Kind::Sign {
         return;
     }
-    let top = sign_y + SIGN_ROW;
     if !cell.is_split() {
         let side = if i == 0 || table.zones()[i - 1] == Zone::Undefined { 1 } else { 0 };
-        let x = axis - width(&cell.left) / 2;
-        text(cell.left.as_bytes(), x, value_y(table, i, side), BLACK, WHITE);
+        label(&cell.left, axis - width(&cell.left) / 2, value_y(table, i, side), bg);
         return;
     }
-    double_bar(top + 1, VALUE_ROW - 1);
+    double_bar(VALUE_TOP + 1, VALUE_ROW - 1);
     if !cell.left.is_empty() {
-        let (x, y) = (axis - 4 - width(&cell.left), value_y(table, i, 0));
-        text(cell.left.as_bytes(), x, y, BLACK, WHITE);
+        label(&cell.left, axis - 4 - width(&cell.left), value_y(table, i, 0), bg);
     }
     if !cell.right.is_empty() {
-        text(cell.right.as_bytes(), axis + 5, value_y(table, i, 1), BLACK, WHITE);
+        label(&cell.right, axis + 5, value_y(table, i, 1), bg);
     }
 }
 
 /// Signe et flèche entre les colonnes `i` et `i + 1`.
 fn draw_zone(table: &Table, i: usize, axis: i32, cell: &Cell, next_axis: i32, next: &Cell) {
-    let sign_y = TOP + X_ROW;
-    let top = sign_y + SIGN_ROW;
-    let sign = match table.zones()[i] {
-        Zone::Sign(sign) => sign,
-        Zone::Undefined => {
-            let height = SIGN_ROW + if table.kind == Kind::Variation { VALUE_ROW } else { 0 };
-            for x in (axis + 3..next_axis - 2).step_by(4) {
-                rect(x, sign_y + 1, 2, height - 1, HATCH);
-            }
-            return;
-        }
+    let (symbol, color, tint) = match table.zones()[i] {
+        Zone::Undefined => return,
+        Zone::Sign(1) => ("+", ui::UP, ui::UP_TINT),
+        Zone::Sign(-1) => ("-", ui::DOWN, ui::DOWN_TINT),
+        Zone::Sign(_) => ("0", TEXT, BACKGROUND),
     };
-    let symbol: &[u8] = match sign {
-        1 => b"+",
-        -1 => b"-",
-        _ => b"0",
-    };
-    text(symbol, (axis + next_axis) / 2 - 3, sign_y + 5, BLACK, WHITE);
+    let middle = (axis + cell.after + next_axis - next.before) / 2;
+    small(symbol, middle - 3, SIGN_TOP + 4, color, tint);
     if table.kind == Kind::Sign {
         return;
     }
@@ -327,69 +399,127 @@ fn draw_zone(table: &Table, i: usize, axis: i32, cell: &Cell, next_axis: i32, ne
     let center = LINE / 2;
     let from = value_y(table, i, 1) + center;
     let to = value_y(table, i + 1, 0) + center;
-    debug_assert!(from > top && end > start);
-    draw_arrow(start, from, end, to);
+    ui::arrow(start, from, end, to, 8, color);
 }
 
-fn draw_arrow(x0: i32, y0: i32, x1: i32, y1: i32) {
-    let (dx, dy) = (x1 - x0, y1 - y0);
-    let steps = dx.abs().max(dy.abs()).max(1);
-    for i in 0..=steps {
-        rect(x0 + dx * i / steps, y0 + dy * i / steps, 2, 2, BLUE);
+/// Allure de la courbe sous les signes, alignée sur les colonnes.
+fn draw_sketch(work: &mut Workspace, layout: &Layout, selected: usize) {
+    let area = Area { left: NAMES, right: RIGHT, top: VALUE_TOP + 2, bottom: TABLE_BOTTOM };
+    // Les abscisses d'abord : ensuite, l'étude est prise pour calculer f.
+    let mut xs = [None; WIDTH as usize];
+    for px in area.left..area.right {
+        xs[px as usize] = layout.x_at(work.table(), px);
     }
-    // Pointe : deux traits tournés de 27 degrés environ autour de la flèche.
-    let length = libm::sqrtf((dx * dx + dy * dy) as f32).max(1.0);
-    let (ux, uy) = (dx as f32 / length, dy as f32 / length);
-    for side in [0.5f32, -0.5] {
-        for i in 0..8 {
-            let t = i as f32;
-            let x = x1 as f32 - t * (ux - side * uy);
-            let y = y1 as f32 - t * (uy + side * ux);
-            rect(x as i32, y as i32, 2, 2, BLUE);
-        }
-    }
-}
-
-/// Valeurs complètes de la colonne choisie.
-fn draw_detail(table: &Table, selected: usize) {
-    let column = &table.columns()[selected];
-    rect(2, DETAIL_TOP, RIGHT - 1, 48, DETAIL);
-    let mut y = DETAIL_TOP + 2;
-    let mut line = |label: &[u8], value: &Value, end: &[u8]| {
-        let mut out = Text::<64>::new();
-        out.push(label);
-        push_long(value, &mut out);
-        out.push(end);
-        text(out.as_bytes(), 6, y, BLACK, DETAIL);
-        y += 15;
-    };
-
-    let undefined = column.mark == Mark::Undefined && matches!(column.value, Value::None);
-    line(b"x = ", &column.x, if undefined { b" (non defini)" } else { b"" });
-    if table.kind == Kind::Variation {
-        if !matches!(column.value, Value::None) {
-            line(b"f(x) = ", &column.value, b"");
-            if column.mark == Mark::Undefined {
-                line(b"f'(x) non defini", &Value::None, b"");
-            }
-        } else if matches!(column.x, Value::PlusInfinity | Value::MinusInfinity) {
-            let limit = if selected == 0 { &column.right } else { &column.left };
-            line(b"lim f = ", limit, b"");
-        } else {
-            for (label, limit) in
-                [(b"lim gauche = ", &column.left), (b"lim droite = ", &column.right)]
-            {
-                if !matches!(limit, Value::None) {
-                    line(label, limit, b"");
+    let x_at = |px: i32| xs[px as usize];
+    let samples = Samples::new(work, area, x_at);
+    let axis = samples.y(0.0);
+    rect(area.left, axis, area.right - area.left, 1, MUTED);
+    for i in layout.first..=layout.last {
+        let column = &work.table().columns()[i];
+        let x = layout.axes[i];
+        match column.mark {
+            Mark::Plain => {}
+            Mark::Zero => {
+                for y in (area.top..area.bottom).step_by(4) {
+                    rect(x, y, 1, 2, MUTED);
                 }
             }
+            Mark::Undefined => {
+                rect(x - 1, area.top - 1, 1, area.bottom - area.top + 1, TEXT);
+                rect(x + 1, area.top - 1, 1, area.bottom - area.top + 1, TEXT);
+            }
         }
-    } else if column.mark == Mark::Zero {
-        line(b"f(x) = 0", &Value::None, b"");
-    } else if !matches!(column.value, Value::None) {
-        line(b"f(x) = ", &column.value, b"");
     }
-    if table.restricted && selected == 0 {
-        line(b"Intervalle vide : etude sur [0 ; 2pi]", &Value::None, b"");
+    samples.draw(work.table(), x_at);
+    for i in layout.first..=layout.last {
+        if work.table().columns()[i].mark == Mark::Zero {
+            let fill = if i == selected { ui::ACCENT } else { BACKGROUND };
+            let border = if i == selected { ui::ACCENT } else { TEXT };
+            ui::dot(layout.axes[i], axis, fill, border);
+        }
+    }
+}
+
+/// Ce qu'est la colonne, en toutes lettres.
+fn describe(table: &Table, i: usize) -> &'static str {
+    let column = &table.columns()[i];
+    let sign = |zone: Option<&Zone>| match zone {
+        Some(Zone::Sign(s)) => *s,
+        _ => 0,
+    };
+    let after = sign(table.zones().get(i));
+    let before = sign(i.checked_sub(1).and_then(|i| table.zones().get(i)));
+    match (&column.x, &column.value, column.mark) {
+        (Value::PlusInfinity, ..) => "En +∞",
+        (Value::MinusInfinity, ..) => "En -∞",
+        (_, Value::None, _) => "Valeur interdite",
+        (_, _, Mark::Zero) if table.kind == Kind::Sign => "Zéro de f",
+        (_, _, Mark::Plain) => "Borne de l'intervalle",
+        _ if table.kind == Kind::Sign => "f(x) change de signe",
+        _ if before > 0 && after < 0 => "Maximum local",
+        _ if before < 0 && after > 0 => "Minimum local",
+        (_, _, Mark::Zero) => "Tangente horizontale",
+        _ => "f n'est pas dérivable ici",
+    }
+}
+
+/// Nature et valeurs complètes de la colonne choisie.
+pub fn draw_detail(table: &Table, selected: usize) {
+    let column = &table.columns()[selected];
+    rect(0, DETAIL_TOP, WIDTH, ui::BOTTOM - DETAIL_TOP, BACKGROUND);
+    rect(4, DETAIL_TOP, WIDTH - 8, 50, PANEL);
+    let end = small(describe(table, selected), 10, DETAIL_TOP + 2, ui::ACCENT, PANEL);
+    let mut y = DETAIL_TOP + 2;
+    let mut line = |name: &str, value: &Value, mut x: i32| {
+        if x == 10 {
+            y += 16;
+        }
+        let mut out = Text::<64>::new();
+        push_long(value, &mut out);
+        // « x = 2 », « x = π ≈ 3.141593 » ou « x ≈ 1.336553 ».
+        let mut parts = out.as_bytes().split(|&c| c == b'~');
+        let exact = parts.next().unwrap_or(b"");
+        let rounded = parts.next();
+        let bare = exact.is_empty() && rounded.is_some();
+        x = small(if bare { name.trim_end_matches(" = ") } else { name }, x, y, TEXT, PANEL);
+        x = ui::math(exact, x, y, false, TEXT, PANEL);
+        if let Some(rounded) = rounded {
+            x = small(" ≈ ", x, y, TEXT, PANEL);
+            ui::math(rounded, x, y, false, TEXT, PANEL);
+        }
+    };
+
+    let split = matches!(column.value, Value::None);
+    if column.at.is_infinite() {
+        if table.kind == Kind::Variation {
+            let limit = if selected == 0 { &column.right } else { &column.left };
+            line("lim f(x) = ", limit, 10);
+        } else {
+            let sign = if selected == 0 { table.zones().first() } else { table.zones().last() };
+            let text = match sign {
+                Some(Zone::Sign(1)) => "f(x) est positif",
+                Some(Zone::Sign(-1)) => "f(x) est négatif",
+                _ => "f(x) est nul",
+            };
+            line(text, &Value::None, 10);
+        }
+    } else if split && table.kind == Kind::Variation {
+        // Avec deux limites, x prend la place libre de la première ligne.
+        line("x = ", &column.x, end + 2 * CHAR);
+        for (name, limit) in [("lim gauche = ", &column.left), ("lim droite = ", &column.right)] {
+            if !matches!(limit, Value::None) {
+                line(name, limit, 10);
+            }
+        }
+    } else {
+        line("x = ", &column.x, 10);
+        if !split {
+            let zero = table.kind == Kind::Sign && column.mark == Mark::Zero;
+            line(
+                if zero { "f(x) = 0" } else { "f(x) = " },
+                if zero { &Value::None } else { &column.value },
+                10,
+            );
+        }
     }
 }

@@ -13,4 +13,6 @@ rustflags = [
     "-C", "force-unwind-tables=no",
     "-C", "link-arg=--relocatable",
     "-C", "link-arg=-no-gc-sections",
+    # Retire le débogage et le bitcode, que la calculatrice n'utilise pas.
+    "-C", "link-arg=-Tdiscard.ld",
 ]

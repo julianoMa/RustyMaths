@@ -9,6 +9,12 @@ pub const SCREEN_HEIGHT: u16 = 240;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Color(pub u16);
 
+impl Color {
+    pub const fn rgb(r: u16, g: u16, b: u16) -> Self {
+        Self((r >> 3) << 11 | (g >> 2) << 5 | b >> 3)
+    }
+}
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Point {
@@ -32,6 +38,7 @@ pub enum Key {
     Up = 1,
     Down = 2,
     Right = 3,
+    Ok = 4,
     Back = 5,
     Home = 6,
     Xnt = 14,
@@ -85,6 +92,16 @@ impl Keys {
 
     pub fn is_empty(self) -> bool {
         self.0 == 0
+    }
+
+    /// Les touches qui se répètent quand on les garde enfoncées.
+    pub fn repeatable(self) -> Self {
+        const KEYS: u64 = 1 << Key::Left as u8
+            | 1 << Key::Up as u8
+            | 1 << Key::Down as u8
+            | 1 << Key::Right as u8
+            | 1 << Key::Backspace as u8;
+        Self(self.0 & KEYS)
     }
 
     /// Les touches de `self` absentes de `previous`.

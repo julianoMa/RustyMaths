@@ -6,7 +6,7 @@ use core::mem::{ManuallyDrop, MaybeUninit};
 use core::ptr::addr_of_mut;
 
 use crate::model::State;
-use crate::study::{Table, Workspace};
+use crate::study::Workspace;
 
 union Slot {
     state: ManuallyDrop<State>,
@@ -45,10 +45,10 @@ impl Memory {
         Workspace::init(unsafe { &mut self.slot.workspace })
     }
 
-    /// Tableau de la dernière étude, si elle est toujours en mémoire.
-    pub fn table(&self) -> Option<&Table> {
+    /// La dernière étude, si elle est toujours en mémoire.
+    pub fn workspace(&mut self) -> Option<&mut Workspace> {
         // SAFETY: d'après `holds_workspace`, `new_workspace` a rempli `slot`.
-        self.holds_workspace.then(|| unsafe { self.slot.workspace.assume_init_ref() }.table())
+        self.holds_workspace.then(|| unsafe { (*self.slot.workspace).assume_init_mut() })
     }
 }
 

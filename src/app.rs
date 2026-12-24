@@ -1,28 +1,16 @@
-//! Interface : saisie de l'expression, choix du mode, affichage du résultat.
-use core::ffi::CStr;
+//! Écrans de l'application : saisie de f(x), choix de la question, résultat.
+use core::mem::{discriminant, Discriminant};
 
+use rustymaths::input::Input;
 use rustymaths::memory::Memory;
 use rustymaths::model::Model;
 use rustymaths::query::{self, Task};
-use rustymaths::study::Kind;
+use rustymaths::study::{Kind, Mark};
 use rustymaths::text::Text;
 
-use crate::eadk::{self, draw_text, fill_rect, Color, Key, Keys, SCREEN_WIDTH};
-use crate::table_view;
-
-const BLACK: Color = Color(0x0000);
-const WHITE: Color = Color(0xFFFF);
-const TITLE: Color = Color(0x1A33);
-const ACCENT: Color = Color(0x4C99);
-const BACKGROUND: Color = Color(0xEF5D);
-const TAB: Color = Color(0xBDF7);
-const GRAY: Color = Color(0x8410);
-const RESULT: Color = Color(0xC7F8);
-const FOOTER: Color = Color(0x2104);
-const GREEN: Color = Color(0x07E0);
-
-/// Caractères par ligne en petite police.
-const LINE_CHARS: usize = 42;
+use crate::eadk::{self, Key, Keys};
+use crate::ui::{self, frame, rect, small, small_right, BACKGROUND, MUTED, PANEL, SELECTED, TEXT};
+use crate::{curve_view, table_view};
 
 /// Texte inséré par chaque touche.
 #[rustfmt::skip]
@@ -39,46 +27,58 @@ static INPUT_KEYS: [(Key, &str); 31] = [
     (Key::Exp, "exp("), (Key::Sqrt, "sqrt("),
 ];
 
-/// Un onglet : une question au modèle ou l'étude d'une fonction.
+/// Ce qu'on peut demander sur f(x).
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Mode {
+enum Question {
     Ask(Task),
     Study(Kind),
 }
 
-static MODES: [(Mode, &CStr); 6] = [
-    (Mode::Ask(Task::Derive), c"Deriv"),
-    (Mode::Ask(Task::Primitive), c"Prim"),
-    (Mode::Ask(Task::Solve), c"Resol"),
-    (Mode::Ask(Task::Limit), c"Limite"),
-    (Mode::Study(Kind::Sign), c"Signe"),
-    (Mode::Study(Kind::Variation), c"Variations"),
+struct Tile {
+    question: Question,
+    name: &'static str,
+    /// Rappel de ce qu'on obtient.
+    hint: &'static str,
+}
+
+/// Grille de deux colonnes, ligne par ligne.
+static TILES: [Tile; 6] = [
+    Tile { question: Question::Ask(Task::Derive), name: "Dérivée", hint: "f'(x)" },
+    Tile { question: Question::Ask(Task::Primitive), name: "Primitive", hint: "∫f(x)" },
+    Tile { question: Question::Ask(Task::Solve), name: "Équation", hint: "f(x)=0" },
+    Tile { question: Question::Ask(Task::Limit), name: "Limite", hint: "x→a" },
+    Tile { question: Question::Study(Kind::Sign), name: "Signe", hint: "+ 0 -" },
+    Tile { question: Question::Study(Kind::Variation), name: "Variations", hint: "" },
 ];
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Focus {
-    Expression,
-    /// Second champ : point de la limite ou intervalle d'étude.
+enum Screen {
+    /// Saisie de f(x) et grille des questions.
+    Home,
+    /// Saisie du point de la limite ou de l'intervalle d'étude.
     Detail,
+    Computing,
+    Answer(Text<80>),
+    Error(&'static str),
+    /// L'étude est dans `memory` ; on retient la colonne choisie.
+    Table(usize),
+    Curve(usize),
 }
 
-enum Output {
-    Empty,
-    Computing,
-    Ready(Text<80>),
-    /// Le tableau est dans `memory` ; on retient la colonne choisie.
-    Table(usize),
-}
+/// Répétition des flèches et de l'effacement, en tours de boucle de 50 ms.
+const REPEAT_DELAY: u32 = 8;
 
 pub struct App<'a> {
     model: Model<'a>,
     memory: &'a mut Memory,
-    mode: usize,
-    focus: Focus,
-    expr: Text<64>,
-    point: Text<16>,
-    interval: Text<24>,
-    output: Output,
+    screen: Screen,
+    /// Écran déjà dessiné, pour n'effacer que quand il change.
+    drawn: Option<Discriminant<Screen>>,
+    tile: usize,
+    /// Sur l'accueil : la grille est active, et non le champ f(x).
+    choosing: bool,
+    expr: Input<64>,
+    point: Input<16>,
+    interval: Input<24>,
 }
 
 impl<'a> App<'a> {
@@ -86,31 +86,33 @@ impl<'a> App<'a> {
         Self {
             model,
             memory,
-            mode: 0,
-            focus: Focus::Expression,
-            expr: Text::new(),
-            point: Text::new(),
-            interval: Text::new(),
-            output: Output::Empty,
+            screen: Screen::Home,
+            drawn: None,
+            tile: 0,
+            choosing: false,
+            expr: Input::default(),
+            point: Input::default(),
+            interval: Input::default(),
         }
     }
 
     /// Boucle principale ; rend la main quand on appuie sur Home.
     pub fn run(&mut self) {
         self.draw();
-        let mut previous = Keys::default();
+        // Une touche encore enfoncée au lancement ne compte pas.
+        let mut previous = Keys::scan();
+        let mut held = 0;
         loop {
             let keys = Keys::scan();
-            let pressed = keys.newly_pressed(previous);
+            let mut pressed = keys.newly_pressed(previous);
+            held = if pressed.is_empty() && !keys.is_empty() { held + 1 } else { 0 };
+            if held >= REPEAT_DELAY && held % 2 == 0 {
+                pressed = keys.repeatable();
+            }
             if pressed.contains(Key::Home) {
                 return;
             }
-            if pressed.contains(Key::Exe) {
-                if !self.expr.is_empty() {
-                    self.compute();
-                }
-                self.draw();
-            } else if !pressed.is_empty() {
+            if !pressed.is_empty() {
                 self.handle(pressed);
                 self.draw();
             }
@@ -119,242 +121,291 @@ impl<'a> App<'a> {
         }
     }
 
-    fn mode(&self) -> Mode {
-        MODES[self.mode].0
+    fn question(&self) -> Question {
+        TILES[self.tile].question
     }
 
+    /// La question a-t-elle un point ou un intervalle ?
     fn has_detail(&self) -> bool {
-        matches!(self.mode(), Mode::Ask(Task::Limit) | Mode::Study(_))
+        matches!(self.question(), Question::Ask(Task::Limit) | Question::Study(_))
     }
 
-    fn push(&mut self, text: &[u8]) {
-        match (self.focus, self.mode()) {
-            (Focus::Expression, _) => self.expr.push(text),
-            (Focus::Detail, Mode::Study(_)) => self.interval.push(text),
-            (Focus::Detail, _) => self.point.push(text),
-        };
-    }
-
-    /// Dans un tableau, les flèches choisissent la colonne.
-    fn browse(&mut self, pressed: Keys) -> bool {
-        let (Output::Table(column), Some(table)) = (&mut self.output, self.memory.table()) else {
-            return false;
-        };
-        if pressed.contains(Key::Left) {
-            *column = column.saturating_sub(1);
-        } else if pressed.contains(Key::Right) {
-            *column = (*column + 1).min(table.columns().len() - 1);
-        } else {
-            return pressed.contains(Key::Up) || pressed.contains(Key::Down);
-        }
-        true
-    }
+    // --- Clavier ---
 
     fn handle(&mut self, pressed: Keys) {
-        if self.browse(pressed) {
+        let enter = pressed.contains(Key::Exe) || pressed.contains(Key::Ok);
+        match self.screen {
+            Screen::Home => self.handle_home(pressed, enter),
+            Screen::Detail => {
+                if enter {
+                    // Une limite a besoin d'un point.
+                    if self.question() != Question::Ask(Task::Limit) || !self.point.is_empty() {
+                        self.compute();
+                    }
+                } else if pressed.contains(Key::Back) {
+                    self.screen = Screen::Home;
+                } else if matches!(self.question(), Question::Study(_)) {
+                    edit(&mut self.interval, pressed);
+                } else {
+                    edit(&mut self.point, pressed);
+                }
+            }
+            Screen::Computing => {}
+            Screen::Answer(_) | Screen::Error(_) => {
+                if enter || pressed.contains(Key::Back) {
+                    self.screen = Screen::Home;
+                } else {
+                    self.leave(pressed);
+                }
+            }
+            Screen::Table(column) => match self.browse(column, pressed) {
+                Some(column) => self.screen = Screen::Table(column),
+                None if enter => self.screen = Screen::Curve(column),
+                None if pressed.contains(Key::Back) => self.screen = Screen::Home,
+                None => self.leave(pressed),
+            },
+            Screen::Curve(column) => match self.browse(column, pressed) {
+                Some(column) => self.screen = Screen::Curve(column),
+                None if enter || pressed.contains(Key::Back) => {
+                    self.screen = Screen::Table(column);
+                }
+                None => self.leave(pressed),
+            },
+        }
+    }
+
+    fn handle_home(&mut self, pressed: Keys, enter: bool) {
+        if !self.choosing {
+            if enter || pressed.contains(Key::Down) {
+                self.choosing = !self.expr.is_empty();
+            } else if pressed.contains(Key::Back) {
+                self.expr.clear();
+            } else {
+                edit(&mut self.expr, pressed);
+            }
             return;
         }
-        if matches!(self.output, Output::Table(_)) {
-            // Toute autre touche ferme le tableau ; Back ne fait que cela.
-            self.output = Output::Empty;
-            if pressed.contains(Key::Back) {
-                return;
-            }
-        }
-        if pressed.contains(Key::Left) {
-            self.switch_mode(MODES.len() - 1);
-        }
-        if pressed.contains(Key::Right) {
-            self.switch_mode(1);
-        }
-        if self.has_detail() {
-            if pressed.contains(Key::Up) {
-                self.focus = Focus::Expression;
-            }
-            if pressed.contains(Key::Down) {
-                self.focus = Focus::Detail;
-            }
-        }
-
-        for &(key, text) in &INPUT_KEYS {
-            if pressed.contains(key) {
-                self.push(text.as_bytes());
-            }
-        }
-
-        if pressed.contains(Key::Backspace) {
-            match (self.focus, self.mode()) {
-                (Focus::Expression, _) => self.expr.pop(),
-                (Focus::Detail, Mode::Study(_)) => self.interval.pop(),
-                (Focus::Detail, _) => self.point.pop(),
-            }
-        }
-        // Premier appui : efface le résultat. Second appui : efface la saisie.
-        if pressed.contains(Key::Back) {
-            if matches!(self.output, Output::Ready(_)) {
-                self.output = Output::Empty;
+        if enter {
+            if self.question() == Question::Ask(Task::Limit) {
+                self.screen = Screen::Detail;
             } else {
-                self.expr.clear();
-                self.point.clear();
-                self.interval.clear();
-                self.focus = Focus::Expression;
+                self.compute();
             }
+        } else if pressed.contains(Key::Back) || (pressed.contains(Key::Up) && self.tile < 2) {
+            self.choosing = false;
+        } else if pressed.contains(Key::Up) {
+            self.tile -= 2;
+        } else if pressed.contains(Key::Down) {
+            self.tile += if self.tile + 2 < TILES.len() { 2 } else { 0 };
+        } else if pressed.contains(Key::Left) {
+            self.tile -= self.tile % 2;
+        } else if pressed.contains(Key::Right) {
+            self.tile |= 1;
+        } else {
+            self.type_in(pressed);
         }
     }
 
-    fn switch_mode(&mut self, step: usize) {
-        self.mode = (self.mode + step) % MODES.len();
-        self.output = Output::Empty;
-        if !self.has_detail() {
-            self.focus = Focus::Expression;
+    /// Depuis un résultat : Var règle le point ou l'intervalle, et une touche de
+    /// saisie reprend l'expression.
+    fn leave(&mut self, pressed: Keys) {
+        if pressed.contains(Key::Var) && self.has_detail() {
+            self.screen = Screen::Detail;
+        } else {
+            self.type_in(pressed);
         }
     }
+
+    fn type_in(&mut self, pressed: Keys) {
+        let typing = INPUT_KEYS.iter().any(|&(key, _)| pressed.contains(key));
+        if typing || pressed.contains(Key::Backspace) {
+            self.screen = Screen::Home;
+            self.choosing = false;
+            edit(&mut self.expr, pressed);
+        }
+    }
+
+    /// Colonne choisie après l'appui sur une flèche.
+    fn browse(&mut self, column: usize, pressed: Keys) -> Option<usize> {
+        let last = self.memory.workspace()?.table().columns().len() - 1;
+        if pressed.contains(Key::Left) {
+            Some(column.saturating_sub(1))
+        } else if pressed.contains(Key::Right) {
+            Some((column + 1).min(last))
+        } else {
+            None
+        }
+    }
+
+    // --- Calcul ---
 
     fn compute(&mut self) {
-        self.output = Output::Computing;
+        self.screen = Screen::Computing;
         self.draw();
 
-        let mut result = Text::new();
-        match self.mode() {
-            Mode::Ask(task) => {
+        self.screen = match self.question() {
+            Question::Ask(task) => {
+                let mut answer = Text::new();
                 let expr = query::space_operators(self.expr.as_bytes());
                 let point = if task == Task::Limit { self.point.as_bytes() } else { b"" };
                 let state = self.memory.state();
-                query::ask(&self.model, state, task, expr.as_bytes(), point, &mut result);
+                query::ask(&self.model, state, task, expr.as_bytes(), point, &mut answer);
+                Screen::Answer(answer)
             }
-            Mode::Study(kind) => {
-                let workspace = self.memory.new_workspace();
-                match workspace.study(kind, self.expr.as_bytes(), self.interval.as_bytes()) {
+            Question::Study(kind) => {
+                let work = self.memory.new_workspace();
+                match work.study(kind, self.expr.as_bytes(), self.interval.as_bytes()) {
                     Ok(()) => {
-                        self.output = Output::Table(0);
-                        return;
+                        let mut columns = work.table().columns().iter();
+                        Screen::Table(columns.position(|c| c.mark != Mark::Plain).unwrap_or(0))
                     }
-                    Err(error) => result.push(error.message()),
-                };
-            }
-        }
-        self.output = Output::Ready(result);
-    }
-
-    fn draw(&self) {
-        eadk::wait_for_vblank();
-
-        fill_rect(0, 0, SCREEN_WIDTH, 22, TITLE);
-        draw_text(c"RustyMaths", 110, 3, true, WHITE, TITLE);
-
-        if let (Output::Table(column), Some(table)) = (&self.output, self.memory.table()) {
-            table_view::draw(table, self.expr.as_bytes(), *column);
-            fill_rect(0, 222, SCREEN_WIDTH, 18, FOOTER);
-            draw_text(c"<>:colonne", 4, 224, false, WHITE, FOOTER);
-            draw_text(c"Retour:fermer", 225, 224, false, WHITE, FOOTER);
-            return;
-        }
-
-        // Marges et interlignes, que les champs ne recouvrent pas.
-        for (x, y, width, height) in [
-            (0, 49, 6, 173),
-            (314, 49, 6, 173),
-            (6, 88, 308, 2),
-            (6, 128, 308, 2),
-            (6, 220, 308, 2),
-        ] {
-            fill_rect(x, y, width, height, BACKGROUND);
-        }
-        fill_rect(0, 49, SCREEN_WIDTH, 1, BACKGROUND);
-        self.draw_tabs();
-        self.draw_expression();
-        let focused = self.focus == Focus::Detail;
-        match self.mode() {
-            Mode::Ask(Task::Limit) => {
-                draw_field(90, c"Point (oo=infini):", self.point.as_bytes(), focused);
-            }
-            Mode::Study(_) => {
-                let label = c"Intervalle a,b (vide = tout R):";
-                draw_field(90, label, self.interval.as_bytes(), focused);
-            }
-            _ => fill_rect(0, 90, SCREEN_WIDTH, 40, BACKGROUND),
-        }
-        self.draw_output();
-        self.draw_help();
-    }
-
-    fn draw_tabs(&self) {
-        fill_rect(0, 22, SCREEN_WIDTH, 26, BACKGROUND);
-        fill_rect(0, 22, SCREEN_WIDTH, 1, GRAY);
-        let mut x = 8;
-        for (i, &(_, name)) in MODES.iter().enumerate() {
-            let (fg, bg) = if i == self.mode { (WHITE, ACCENT) } else { (BLACK, TAB) };
-            let width = name.count_bytes() as u16 * 7 + 6;
-            fill_rect(x, 25, width, 18, bg);
-            draw_text(name, x + 3, 27, false, fg, bg);
-            x += width + 5;
-        }
-        fill_rect(0, 48, SCREEN_WIDTH, 1, GRAY);
-    }
-
-    fn draw_expression(&self) {
-        let text = self.expr.as_bytes();
-        // Une expression trop longue défile : on montre la fin.
-        let visible = &text[text.len().saturating_sub(LINE_CHARS)..];
-        draw_field(50, c"Expression:", visible, self.focus == Focus::Expression);
-    }
-
-    fn draw_output(&self) {
-        fill_rect(0, 130, SCREEN_WIDTH, 16, BACKGROUND);
-        draw_text(c"Resultat:", 8, 131, false, BLACK, BACKGROUND);
-        fill_rect(6, 146, 308, 74, RESULT);
-        draw_border(146, 74, GRAY);
-        match &self.output {
-            Output::Empty | Output::Table(_) => {}
-            Output::Computing => {
-                draw_text(c"Calcul en cours...", 20, 156, true, BLACK, RESULT);
-            }
-            Output::Ready(text) => {
-                let mut y = 152;
-                for line in text.as_bytes().chunks(LINE_CHARS) {
-                    draw_line(line, false, y, RESULT);
-                    y += 16;
+                    Err(error) => Screen::Error(error.message()),
                 }
             }
+        };
+    }
+
+    // --- Dessin ---
+
+    fn draw(&mut self) {
+        eadk::wait_for_vblank();
+        let screen = discriminant(&self.screen);
+        let changed = self.drawn.replace(screen) != Some(screen);
+        // Le tableau et la courbe couvrent eux-mêmes tout l'écran.
+        if changed && !matches!(self.screen, Screen::Table(_) | Screen::Curve(_)) {
+            ui::clear();
+        }
+        let name = TILES[self.tile].name;
+        ui::title(match self.screen {
+            Screen::Home => "rad",
+            Screen::Curve(_) => "Courbe",
+            _ => name,
+        });
+
+        let expr = self.expr.as_bytes();
+        match &self.screen {
+            Screen::Home => self.draw_home(),
+            Screen::Detail => self.draw_detail(),
+            Screen::Computing => {
+                ui::formula("f(x)=", expr, 26, ui::WIDTH - 8);
+                small("Calcul en cours...", 97, 112, MUTED, BACKGROUND);
+                ui::help("", "", "");
+            }
+            Screen::Answer(answer) => {
+                ui::formula("f(x)=", expr, 26, ui::WIDTH - 8);
+                self.draw_answer(answer.as_bytes());
+                self.draw_result_help();
+            }
+            Screen::Error(message) => {
+                ui::formula("f(x)=", expr, 26, ui::WIDTH - 8);
+                rect(8, 56, ui::WIDTH - 16, 40, SELECTED);
+                small(message, 16, 69, TEXT, SELECTED);
+                self.draw_result_help();
+            }
+            &Screen::Table(column) => {
+                if let Some(work) = self.memory.workspace() {
+                    table_view::draw(work, expr, self.interval.as_bytes(), column);
+                }
+                ui::help("<> : colonne", "EXE : courbe", "Var : bornes");
+            }
+            &Screen::Curve(column) => {
+                if let Some(work) = self.memory.workspace() {
+                    curve_view::draw(work, expr, column);
+                }
+                ui::help("<> : point", "EXE : tableau", "Var : bornes");
+            }
         }
     }
 
-    fn draw_help(&self) {
-        fill_rect(0, 222, SCREEN_WIDTH, 18, FOOTER);
-        draw_text(c"EXE:calc", 4, 224, false, WHITE, FOOTER);
-        draw_text(c"DEL:suppr", 72, 224, false, WHITE, FOOTER);
-        draw_text(c"<>:mode", 152, 224, false, WHITE, FOOTER);
-        if self.has_detail() {
-            draw_text(c"Var:oo", 220, 224, false, GREEN, FOOTER);
+    fn draw_home(&self) {
+        small("f(x) =", 10, 25, MUTED, BACKGROUND);
+        ui::field(&self.expr, 42, !self.choosing);
+        small("Que veux-tu savoir ?", 10, 84, MUTED, BACKGROUND);
+        for (i, tile) in TILES.iter().enumerate() {
+            let selected = self.choosing && i == self.tile;
+            let (x, y) = (8 + i as i32 % 2 * 154, 103 + i as i32 / 2 * 38);
+            let bg = if selected { SELECTED } else { PANEL };
+            let hint = if selected { ui::ACCENT } else { MUTED };
+            rect(x, y, 150, 34, bg);
+            frame(x, y, 150, 34, if selected { ui::ACCENT } else { ui::LINE });
+            if selected {
+                frame(x + 1, y + 1, 148, 32, ui::ACCENT);
+            }
+            small(tile.name, x + 8, y + 10, TEXT, bg);
+            small_right(tile.hint, x + 142, y + 10, hint, bg);
+            if tile.question == Question::Study(Kind::Variation) {
+                ui::arrow(x + 112, y + 21, x + 122, y + 11, 5, hint);
+                ui::arrow(x + 128, y + 11, x + 138, y + 21, 5, hint);
+            }
         }
-        draw_text(c"XNT:x", 275, 224, false, WHITE, FOOTER);
+        if self.choosing {
+            ui::help("EXE : ouvrir", "", "Retour : modifier f(x)");
+        } else {
+            ui::help("EXE : choisir", "", "Retour : effacer");
+        }
+    }
+
+    fn draw_detail(&self) {
+        ui::formula("f(x)=", self.expr.as_bytes(), 26, ui::WIDTH - 8);
+        if matches!(self.question(), Question::Study(_)) {
+            small("Bornes de l'intervalle, a,b", 10, 58, MUTED, BACKGROUND);
+            ui::field(&self.interval, 76, true);
+            small("Exemples : 0,5 ou -π,π ou 1,∞", 10, 138, MUTED, BACKGROUND);
+            small("Laisse vide pour étudier partout.", 10, 156, MUTED, BACKGROUND);
+        } else {
+            small("x tend vers", 10, 58, MUTED, BACKGROUND);
+            ui::field(&self.point, 76, true);
+        }
+        small("La touche Var écrit ∞.", 10, 120, MUTED, BACKGROUND);
+        ui::help("EXE : calculer", "", "Retour : annuler");
+    }
+
+    fn draw_answer(&self, answer: &[u8]) {
+        rect(8, 56, ui::WIDTH - 16, 116, PANEL);
+        frame(8, 56, ui::WIDTH - 16, 116, ui::LINE);
+        let Question::Ask(task) = self.question() else { return };
+        let label = match task {
+            Task::Derive => "f'(x) =",
+            Task::Primitive => "F(x) =",
+            Task::Solve => "f(x) = 0 pour x =",
+            Task::Limit => "Limite en ",
+        };
+        let end = small(label, 16, 64, MUTED, PANEL);
+        if task == Task::Limit {
+            let end = ui::math(self.point.as_bytes(), end, 64, false, MUTED, PANEL);
+            small(" :", end, 64, MUTED, PANEL);
+        }
+        if answer.starts_with(b"Trop long") {
+            small("Trop long pour ma mémoire", 16, 90, TEXT, PANEL);
+        } else {
+            ui::paragraph(answer, 90, 168, PANEL);
+        }
+    }
+
+    fn draw_result_help(&self) {
+        let detail = match self.question() {
+            Question::Ask(Task::Limit) => "Var : point",
+            Question::Study(_) => "Var : bornes",
+            _ => "",
+        };
+        ui::help(detail, "", "Retour : fermer");
     }
 }
 
-/// Champ de saisie avec son étiquette.
-fn draw_field(y: u16, label: &CStr, text: &[u8], focused: bool) {
-    fill_rect(0, y, SCREEN_WIDTH, 16, BACKGROUND);
-    draw_text(label, 8, y + 1, false, if focused { BLACK } else { GRAY }, BACKGROUND);
-    fill_rect(6, y + 16, 308, 22, WHITE);
-    draw_border(y + 16, 22, if focused { ACCENT } else { GRAY });
-    draw_line(text, focused, y + 20, WHITE);
-}
-
-fn draw_border(y: u16, height: u16, color: Color) {
-    fill_rect(6, y, 308, 1, color);
-    fill_rect(6, y + height - 1, 308, 1, color);
-    fill_rect(6, y, 1, height, color);
-    fill_rect(313, y, 1, height, color);
-}
-
-/// Ligne de texte en petite police, suivie du curseur si demandé.
-fn draw_line(text: &[u8], cursor: bool, y: u16, background: Color) {
-    let mut line = Text::<48>::new();
-    line.push(text);
-    if cursor {
-        line.push(b"|");
+/// Applique les touches de saisie à un champ.
+fn edit<const N: usize>(input: &mut Input<N>, pressed: Keys) {
+    if pressed.contains(Key::Left) {
+        input.left();
     }
-    if let Ok(line) = CStr::from_bytes_with_nul(line.as_bytes_with_nul()) {
-        draw_text(line, 10, y, false, BLACK, background);
+    if pressed.contains(Key::Right) {
+        input.right();
+    }
+    if pressed.contains(Key::Backspace) {
+        input.delete();
+    }
+    for &(key, text) in &INPUT_KEYS {
+        if pressed.contains(key) {
+            input.insert(text.as_bytes());
+        }
     }
 }

@@ -1,0 +1,233 @@
+//! Couleurs et éléments communs à tous les écrans.
+use core::ffi::CStr;
+
+use rustymaths::input::Input;
+use rustymaths::pretty::{self, pieces, Piece, Style, LARGE, SMALL};
+
+use crate::eadk::{draw_text, fill_rect, Color, SCREEN_HEIGHT, SCREEN_WIDTH};
+
+pub const BACKGROUND: Color = Color::rgb(255, 255, 255);
+pub const PANEL: Color = Color::rgb(243, 244, 248);
+pub const LINE: Color = Color::rgb(205, 209, 220);
+pub const TEXT: Color = Color::rgb(20, 22, 30);
+pub const MUTED: Color = Color::rgb(92, 98, 115);
+/// Élément choisi.
+pub const SELECTED: Color = Color::rgb(255, 225, 205);
+pub const ACCENT: Color = Color::rgb(176, 58, 16);
+/// Ce qui monte ou est positif, puis ce qui descend ou est négatif.
+pub const UP: Color = Color::rgb(20, 92, 190);
+pub const UP_TINT: Color = Color::rgb(226, 238, 253);
+pub const DOWN: Color = Color::rgb(176, 58, 16);
+pub const DOWN_TINT: Color = Color::rgb(253, 232, 222);
+const BAR: Color = Color::rgb(27, 34, 56);
+const BAR_TEXT: Color = Color::rgb(255, 255, 255);
+const BAR_ACCENT: Color = Color::rgb(255, 178, 130);
+
+pub const WIDTH: i32 = SCREEN_WIDTH as i32;
+pub const HEIGHT: i32 = SCREEN_HEIGHT as i32;
+/// Zone libre entre le titre et l'aide.
+pub const TOP: i32 = 20;
+pub const BOTTOM: i32 = 222;
+
+pub fn rect(x: i32, y: i32, width: i32, height: i32, color: Color) {
+    let (left, top) = (x.max(0), y.max(0));
+    let (right, bottom) = ((x + width).min(WIDTH), (y + height).min(HEIGHT));
+    if left < right && top < bottom {
+        let size = ((right - left) as u16, (bottom - top) as u16);
+        fill_rect(left as u16, top as u16, size.0, size.1, color);
+    }
+}
+
+pub fn frame(x: i32, y: i32, width: i32, height: i32, border: Color) {
+    rect(x, y, width, 1, border);
+    rect(x, y + height - 1, width, 1, border);
+    rect(x, y, 1, height, border);
+    rect(x + width - 1, y, 1, height, border);
+}
+
+pub fn clear() {
+    rect(0, TOP, WIDTH, BOTTOM - TOP, BACKGROUND);
+}
+
+/// Écrit `text` et renvoie l'abscisse de la fin. Rien ne dépasse de l'écran.
+pub fn text(text: &str, x: i32, y: i32, large: bool, fg: Color, bg: Color) -> i32 {
+    let step = if large { LARGE } else { SMALL };
+    let mut end = x;
+    // Au plus 45 caractères de 3 octets, et le zéro final.
+    let mut buffer = [0u8; 137];
+    let mut len = 0;
+    for c in text.chars() {
+        if end + step > WIDTH || len + 4 > buffer.len() {
+            break;
+        }
+        // La police n'a pas de lettres accentuées, mais des accents à combiner.
+        let (base, accent) = match c {
+            'à' => ('a', '\u{300}'),
+            'é' => ('e', '\u{301}'),
+            'É' => ('E', '\u{301}'),
+            _ => (c, '\0'),
+        };
+        len += base.encode_utf8(&mut buffer[len..]).len();
+        if accent != '\0' {
+            len += accent.encode_utf8(&mut buffer[len..]).len();
+        }
+        end += step;
+    }
+    if x >= 0 && y >= 0 && len > 0 {
+        if let Ok(line) = CStr::from_bytes_until_nul(&buffer) {
+            draw_text(line, x as u16, y as u16, large, fg, bg);
+        }
+    }
+    end
+}
+
+pub fn small(s: &str, x: i32, y: i32, fg: Color, bg: Color) -> i32 {
+    text(s, x, y, false, fg, bg)
+}
+
+pub fn small_width(s: &str) -> i32 {
+    s.chars().count() as i32 * SMALL
+}
+
+pub fn small_right(s: &str, right: i32, y: i32, fg: Color, bg: Color) {
+    small(s, right - small_width(s), y, fg, bg);
+}
+
+fn piece(p: &Piece, x: i32, y: i32, large: bool, fg: Color, bg: Color) {
+    text(p.text, x, if p.raised { y - 4 } else { y }, large && !p.raised, fg, bg);
+}
+
+/// Expression mise en forme, sur une ligne ; renvoie l'abscisse de la fin.
+pub fn math(expr: &[u8], mut x: i32, y: i32, large: bool, fg: Color, bg: Color) -> i32 {
+    for p in pieces(expr, Style::Read) {
+        piece(&p, x, y, large, fg, bg);
+        x += p.width(large);
+    }
+    x
+}
+
+/// `label` puis l'expression sur une ligne, en grand si elle tient, coupée sinon.
+pub fn formula(label: &str, expr: &[u8], y: i32, right: i32) {
+    let count = label.chars().count() as i32;
+    let large = 8 + count * LARGE + pretty::width(expr, true) <= right;
+    let y = if large { y } else { y + 2 };
+    let mut x = text(label, 8, y, large, TEXT, BACKGROUND);
+    for p in pieces(expr, Style::Read) {
+        let end = x + p.width(large);
+        if end + 2 * SMALL > right && end + pretty::width(&expr[p.at..], large) > right {
+            small("..", x, y, MUTED, BACKGROUND);
+            return;
+        }
+        piece(&p, x, y, large, TEXT, BACKGROUND);
+        x = end;
+    }
+}
+
+/// Expression sur plusieurs lignes, sans couper un exposant de sa base.
+pub fn paragraph(expr: &[u8], y: i32, bottom: i32, bg: Color) {
+    const LEFT: i32 = 16;
+    const RIGHT: i32 = WIDTH - 16;
+    let lay = |large: bool, draw: bool| {
+        let line = if large { 24 } else { 19 };
+        let (mut x, mut y) = (LEFT, y);
+        for p in pieces(expr, Style::Read) {
+            let width = p.width(large);
+            if x + width > RIGHT {
+                (x, y) = (LEFT, y + line);
+            }
+            if draw && y + line <= bottom {
+                piece(&p, x, y, large, TEXT, bg);
+            }
+            x += width;
+        }
+        y + line
+    };
+    let large = lay(true, false) <= bottom;
+    lay(large, true);
+}
+
+/// Champ de saisie. Une expression trop longue défile avec le curseur.
+pub fn field<const N: usize>(input: &Input<N>, y: i32, focused: bool) {
+    const LEFT: i32 = 16;
+    const RIGHT: i32 = WIDTH - 16;
+    let expr = input.as_bytes();
+
+    let mut all = pieces(expr, Style::Edit);
+    let (mut end, mut cursor, mut raised) = (0, None, false);
+    for p in all.by_ref() {
+        if cursor.is_none() && p.at >= input.cursor() {
+            (cursor, raised) = (Some(end), p.raised);
+        }
+        end += p.width(true);
+    }
+    let cursor = cursor.unwrap_or_else(|| {
+        raised = all.is_raised();
+        end
+    });
+    let shift = (cursor - (RIGHT - LEFT)).max(0);
+
+    rect(9, y + 1, WIDTH - 18, 32, BACKGROUND);
+    frame(8, y, WIDTH - 16, 34, if focused { ACCENT } else { LINE });
+    let mut x = LEFT - shift;
+    for p in pieces(expr, Style::Edit) {
+        let width = p.width(true);
+        if x >= LEFT && x + width <= RIGHT {
+            piece(&p, x, y + 9, true, TEXT, BACKGROUND);
+        }
+        x += width;
+    }
+    if focused {
+        let (top, height) = if raised { (y + 5, 14) } else { (y + 8, 19) };
+        rect(LEFT + cursor - shift, top, 2, height, ACCENT);
+    }
+}
+
+pub fn title(page: &str) {
+    rect(0, 0, WIDTH, TOP, BAR);
+    small("RustyMaths", 8, 3, BAR_TEXT, BAR);
+    small_right(page, WIDTH - 8, 3, BAR_ACCENT, BAR);
+}
+
+/// Rappel des touches, en bas de l'écran.
+pub fn help(left: &str, middle: &str, right: &str) {
+    rect(0, BOTTOM, WIDTH, HEIGHT - BOTTOM, PANEL);
+    rect(0, BOTTOM, WIDTH, 1, LINE);
+    small(left, 8, BOTTOM + 3, MUTED, PANEL);
+    small(middle, (WIDTH - small_width(middle)) / 2, BOTTOM + 3, MUTED, PANEL);
+    small_right(right, WIDTH - 8, BOTTOM + 3, MUTED, PANEL);
+}
+
+/// Trait de deux pixels de large.
+pub fn stroke(x0: i32, y0: i32, x1: i32, y1: i32, color: Color) {
+    let (dx, dy) = (x1 - x0, y1 - y0);
+    let steps = dx.abs().max(dy.abs()).max(1);
+    for i in 0..=steps {
+        rect(x0 + dx * i / steps, y0 + dy * i / steps, 2, 2, color);
+    }
+}
+
+pub fn arrow(x0: i32, y0: i32, x1: i32, y1: i32, head: i32, color: Color) {
+    stroke(x0, y0, x1, y1, color);
+    // Pointe : deux traits tournés de 27 degrés environ autour de la flèche.
+    let (dx, dy) = ((x1 - x0) as f32, (y1 - y0) as f32);
+    let length = libm::sqrtf(dx * dx + dy * dy).max(1.0);
+    let (ux, uy) = (dx / length, dy / length);
+    for side in [0.5f32, -0.5] {
+        for i in 0..head {
+            let t = i as f32;
+            let x = x1 as f32 - t * (ux - side * uy);
+            let y = y1 as f32 - t * (uy + side * ux);
+            rect(x as i32, y as i32, 2, 2, color);
+        }
+    }
+}
+
+/// Disque de rayon 4, plein ou évidé.
+pub fn dot(x: i32, y: i32, fill: Color, border: Color) {
+    for (dy, half) in [(-4, 1), (-3, 3), (-2, 3), (-1, 4), (0, 4), (1, 4), (2, 3), (3, 3), (4, 1)] {
+        rect(x - half, y + dy, 2 * half + 1, 1, border);
+    }
+    for (dy, half) in [(-2, 1), (-1, 2), (0, 2), (1, 2), (2, 1)] {
+        rect(x - half, y + dy, 2 * half + 1, 1, fill);
+    }
+}
