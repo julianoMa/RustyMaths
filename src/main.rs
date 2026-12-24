@@ -1,21 +1,23 @@
 //! RustyMaths, application NumWorks : dérivées, primitives, équations et limites
 //! calculées par un petit transformer embarqué, tableaux de signe et de variation.
 //!
-//! Le binaire n'existe que pour la calculatrice ; ailleurs, `main` est vide pour
-//! que `cargo test` puisse compiler le projet.
+//! Le binaire existe pour la calculatrice et, avec `pc.rs`, pour le navigateur ;
+//! ailleurs, `main` est vide pour que `cargo test` puisse compiler le projet.
 #![cfg_attr(target_os = "none", no_std, no_main)]
 
-#[cfg(target_os = "none")]
+#[cfg(any(target_os = "none", target_arch = "wasm32"))]
 mod app;
-#[cfg(target_os = "none")]
+#[cfg(any(target_os = "none", target_arch = "wasm32"))]
 mod curve_view;
-#[cfg(target_os = "none")]
+#[cfg(any(target_os = "none", target_arch = "wasm32"))]
 mod eadk;
-#[cfg(target_os = "none")]
+#[cfg(target_arch = "wasm32")]
+mod pc;
+#[cfg(any(target_os = "none", target_arch = "wasm32"))]
 mod steps_view;
-#[cfg(target_os = "none")]
+#[cfg(any(target_os = "none", target_arch = "wasm32"))]
 mod table_view;
-#[cfg(target_os = "none")]
+#[cfg(any(target_os = "none", target_arch = "wasm32"))]
 mod ui;
 
 #[cfg(not(target_os = "none"))]

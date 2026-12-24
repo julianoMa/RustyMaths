@@ -81,3 +81,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
         run: gh release upload "$TAG" rustymaths.nwa --clobber --repo "$GITHUB_REPOSITORY"
+
+  pc:
+    name: Version PC
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Installer Rust
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          rustup target add wasm32-unknown-unknown
+      - name: Compiler
+        run: |
+          cargo build --release --locked --target wasm32-unknown-unknown
+          python3 outils/page_pc.py target/wasm32-unknown-unknown/release/rustymaths.wasm rustymaths-pc.html
+      - uses: actions/upload-artifact@v7
+        with:
+          path: rustymaths-pc.html
+          archive: false
+          if-no-files-found: error

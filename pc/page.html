@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<!-- Version PC de RustyMaths. `outils/page_pc.py` y met l'application compilée. -->
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RustyMaths sur PC</title>
+<style>
+  :root { color-scheme: dark; font: 16px/1.4 system-ui, "Segoe UI", sans-serif; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 20px; gap: 28px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+    background: #14161e; color: #eceef4;
+  }
+  #ecran { position: relative; line-height: 0; }
+  canvas { image-rendering: pixelated; background: #000; border-radius: 4px; }
+  #erreur {
+    position: absolute; inset: 0; display: grid; place-content: center; justify-items: center;
+    gap: 14px; padding: 20px; text-align: center; line-height: 1.4; background: #14161ef2;
+  }
+  #erreur[hidden] { display: none; }
+  #clavier {
+    width: 340px; display: grid; grid-template-columns: repeat(30, 1fr); gap: 6px 0;
+    user-select: none; touch-action: none;
+  }
+  button {
+    font: inherit; color: inherit; background: #2e3446; border: 0; border-radius: 7px; cursor: pointer;
+  }
+  #erreur button { padding: 8px 16px; background: #b03a10; }
+  #clavier button {
+    grid-column: span 6; height: 46px; margin: 0 3px; padding: 0; line-height: 1.15;
+  }
+  #clavier .six { grid-column: span 5; }
+  #clavier .dix { grid-column: span 10; }
+  #clavier .chiffre { background: #46506e; }
+  #clavier .exe { background: #b03a10; }
+  #clavier small { display: block; font-size: 12px; color: #b9c0d3; }
+  #clavier .exe small { color: #ffe1cd; }
+  #clavier button:hover { filter: brightness(1.15); }
+  #clavier button.appui { filter: brightness(1.5); }
+  p { grid-column: 1 / -1; min-height: 2.8em; margin: 8px 3px 0; font-size: 14px; color: #b9c0d3; }
+</style>
+</head>
+<body>
+<div id="ecran">
+  <canvas width="320" height="240" role="img" aria-label="Écran de la calculatrice"></canvas>
+  <div id="erreur" hidden><span></span><button type="button">Relancer l'application</button></div>
+</div>
+<div id="clavier"></div>
+
+<script id="application" type="application/octet-stream">@APPLICATION@</script>
+<script>
+"use strict";
+const INFO = "Tape avec ton clavier ou clique sur les touches. Sous chaque touche, celle de ton clavier.";
+
+// Numéro de la touche (voir src/eadk.rs), nom, touches du PC, aide, style.
+const TOUCHES = [
+  [0, "←", ["ArrowLeft"], "←", "six"], [1, "↑", ["ArrowUp"], "↑", "six"],
+  [2, "↓", ["ArrowDown"], "↓", "six"], [3, "→", ["ArrowRight"], "→", "six"],
+  [4, "OK", ["o", " "], "O", "six"], [5, "Retour", ["Escape"], "Échap", "six"],
+  [14, "x", ["x"], "X"], [15, "Var", ["v"], "V"], [16, "Outils", ["b"], "B"],
+  [17, "Effacer", ["Backspace"], "⌫"], [6, "Home", [], "clic"],
+  [18, "exp", ["e"], "E"], [19, "ln", ["l"], "L"], [20, "log", ["g"], "G"],
+  [22, ",", [",", ";"], ","], [23, "xʸ", ["^"], "^"],
+  [24, "sin", ["s"], "S", "six"], [25, "cos", ["c"], "C", "six"], [26, "tan", ["t"], "T", "six"],
+  [27, "π", ["p"], "P", "six"], [28, "√", ["r"], "R", "six"], [29, "x²", ["²"], "²", "six"],
+  [30, "7", ["7"], "", "chiffre"], [31, "8", ["8"], "", "chiffre"], [32, "9", ["9"], "", "chiffre"],
+  [33, "(", ["("], ""], [34, ")", [")"], ""],
+  [36, "4", ["4"], "", "chiffre"], [37, "5", ["5"], "", "chiffre"], [38, "6", ["6"], "", "chiffre"],
+  [39, "×", ["*"], "*"], [40, "÷", ["/"], "/"],
+  [42, "1", ["1"], "", "chiffre"], [43, "2", ["2"], "", "chiffre"], [44, "3", ["3"], "", "chiffre"],
+  [45, "+", ["+"], ""], [46, "−", ["-"], ""],
+  [48, "0", ["0"], "", "chiffre dix"], [49, ".", ["."], "", "chiffre dix"],
+  [52, "EXE", ["Enter"], "Entrée", "exe dix"],
+];
+const PUISSANCE = 23;
+// Rangée du haut d'un clavier français, sans Maj.
+const AZERTY = { Digit3: '"', Digit4: "'", Digit5: "(", Digit6: "-", Minus: ")" };
+
+const canvas = document.querySelector("canvas");
+const context = canvas.getContext("2d");
+const erreur = document.getElementById("erreur");
+const clavier = document.getElementById("clavier");
+const boutons = new Map();
+const raccourcis = new Map();
+let module, app = null, tenue = null, origine = null, apresAccent = false;
+
+function message(texte) {
+  info.textContent = texte;
+}
+
+function planter(e) {
+  console.error(e);
+  app = null;
+  erreur.querySelector("span").textContent =
+    "L'application a planté. Note ce que tu venais de taper : c'est un bug à corriger.";
+  erreur.hidden = false;
+}
+
+function afficher() {
+  const pixels = new Uint8ClampedArray(app.memory.buffer, app.pc_screen(), 320 * 240 * 4);
+  context.putImageData(new ImageData(pixels, 320, 240), 0, 0);
+}
+
+async function lancer() {
+  app = null;
+  erreur.hidden = true;
+  try {
+    // Un module neuf : comme sur la calculatrice, rien n'est gardé.
+    const { exports } = await WebAssembly.instantiate(module, {});
+    if (!exports.pc_start()) throw new Error("poids invalides");
+    app = exports;
+    afficher();
+  } catch (e) {
+    planter(e);
+  }
+}
+
+/** Un tour de boucle de l'application, avec une touche enfoncée ou aucune. */
+function tour(touche) {
+  if (!app) return;
+  try {
+    if (app.pc_step(touche === null ? 0n : 1n << BigInt(touche))) {
+      afficher();
+    } else {
+      message("L'application s'est fermée, puis relancée.");
+      lancer();
+    }
+  } catch (e) {
+    planter(e);
+  }
+}
+
+function appuyer(touche, source) {
+  message(INFO);
+  relacher();
+  tenue = touche;
+  origine = source;
+  boutons.get(touche).classList.add("appui");
+  // Relâcher d'abord, pour que deux appuis rapides comptent tous les deux.
+  tour(null);
+  tour(touche);
+}
+
+function relacher() {
+  if (tenue !== null) boutons.get(tenue).classList.remove("appui");
+  tenue = origine = null;
+}
+
+/** La touche de la calculatrice pour un appui sur le clavier du PC. */
+function traduire(e) {
+  if (e.key === "Dead") {
+    // L'accent circonflexe attend la lettre suivante, sauf ici.
+    const circonflexe = (e.code === "BracketLeft" && !e.shiftKey) || e.code === "Digit6" || e.code === "Digit9";
+    apresAccent = circonflexe;
+    return circonflexe ? PUISSANCE : undefined;
+  }
+  let nom = e.key;
+  if (["Shift", "Control", "Alt", "AltGraph", "CapsLock"].includes(nom)) return undefined;
+  if (apresAccent) {
+    apresAccent = false;
+    // Le navigateur a pu coller l'accent : « ê » pour e, ou « ^ » pour 2.
+    const chiffre = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
+    if (e.code === "Space") return undefined;
+    if (chiffre && (e.shiftKey || e.code.startsWith("Numpad"))) nom = chiffre[1];
+    else if (nom.startsWith("^")) nom = nom.slice(1) || AZERTY[e.code] || "";
+    else nom = nom.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  }
+  return raccourcis.get(nom.length === 1 ? nom.toLowerCase() : nom);
+}
+
+for (const [touche, nom, touches, aide, style = ""] of TOUCHES) {
+  const bouton = document.createElement("button");
+  bouton.type = "button";
+  bouton.className = style;
+  bouton.tabIndex = -1;
+  bouton.append(nom);
+  if (aide) {
+    const petit = document.createElement("small");
+    petit.textContent = aide;
+    bouton.append(petit);
+  }
+  bouton.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    bouton.setPointerCapture(e.pointerId);
+    appuyer(touche, "souris");
+  });
+  for (const fin of ["pointerup", "pointercancel"]) {
+    bouton.addEventListener(fin, () => origine === "souris" && relacher());
+  }
+  clavier.append(bouton);
+  boutons.set(touche, bouton);
+  for (const t of touches) raccourcis.set(t, touche);
+}
+const info = document.createElement("p");
+info.setAttribute("role", "status");
+clavier.append(info);
+message(INFO);
+
+addEventListener("keydown", (e) => {
+  // Ctrl+R et les autres raccourcis du navigateur restent disponibles.
+  if (e.metaKey || (e.ctrlKey !== e.altKey && !e.getModifierState("AltGraph"))) return;
+  if (!erreur.hidden) return;
+  if (e.repeat) {
+    if (e.code === origine) e.preventDefault();
+    return;
+  }
+  const touche = traduire(e);
+  if (touche === undefined) return;
+  e.preventDefault();
+  appuyer(touche, e.code);
+});
+addEventListener("keyup", (e) => e.code === origine && relacher());
+addEventListener("blur", relacher);
+erreur.querySelector("button").addEventListener("click", lancer);
+
+/** Agrandit l'écran d'un nombre entier de pixels, pour qu'il reste net. */
+function agrandir() {
+  const densite = devicePixelRatio || 1;
+  const largeur = innerWidth > 760 ? innerWidth - 410 : innerWidth - 40;
+  const place = Math.min(largeur / 320, (innerHeight - 40) / 240) * densite;
+  const zoom = Math.max(1, Math.floor(place)) / densite;
+  canvas.style.width = `${320 * zoom}px`;
+  canvas.style.height = `${240 * zoom}px`;
+}
+addEventListener("resize", agrandir);
+agrandir();
+
+(async () => {
+  try {
+    const texte = atob(document.getElementById("application").textContent);
+    module = await WebAssembly.compile(Uint8Array.from(texte, (c) => c.charCodeAt(0)));
+  } catch (e) {
+    planter(e);
+    return;
+  }
+  await lancer();
+  // Le même rythme que sur la calculatrice.
+  setInterval(() => tour(tenue), 50);
+})();
+</script>
+</body>
+</html>

@@ -38,6 +38,15 @@ Branchez la calculatrice en USB, puis :
 
 ## Tester sur ordinateur
 
+`rustymaths-pc.html` est l'application elle-même, dans une page web : ouvrez le fichier
+dans un navigateur et tapez au clavier. Il se télécharge en bas de la page de
+l'exécution, comme `rustymaths.nwa`. La vitesse et la mémoire ne sont pas celles de la
+calculatrice. Pour le refaire :
+
+    rustup target add wasm32-unknown-unknown
+    cargo build --release --target wasm32-unknown-unknown
+    python outils/page_pc.py target/wasm32-unknown-unknown/release/rustymaths.wasm rustymaths-pc.html
+
 Le moteur ne dépend pas de la calculatrice. Indiquez la cible de votre machine
 (`rustc -vV`, ligne `host`) :
 
@@ -73,6 +82,9 @@ fichier et la place prise sur la calculatrice. Pour le refaire avec un `rustymat
 - `ia/` : le modèle, dans son propre paquet
 - `outils/emuler.py` : essai de l'application sans calculatrice
 - `src/eadk.rs` : appels système de la calculatrice
+- `src/pc.rs`, `pc/page.html` : les mêmes appels pour la version PC, et sa page
+- `outils/page_pc.py` : réunit la version PC en un seul fichier
+- `outils/police.py` : dessine `pc/police.bin`, tirée de Source Code Pro (licence OFL)
 - `assets/icon.png` : icône en pixel art, 55 x 56
 
 ## Différences avec le C

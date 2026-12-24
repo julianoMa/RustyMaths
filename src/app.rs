@@ -88,6 +88,8 @@ pub struct App<'a> {
     shown: (usize, View),
     /// Durée d'appui sur la touche, en tours de boucle ; 0 au premier.
     held: u32,
+    /// Touches enfoncées au tour précédent.
+    previous: Keys,
     tile: usize,
     /// Sur l'accueil : la grille est active, et non le champ f(x).
     choosing: bool,
@@ -106,6 +108,7 @@ impl<'a> App<'a> {
             view: View::EMPTY,
             shown: (0, View::EMPTY),
             held: 0,
+            previous: Keys::default(),
             tile: 0,
             choosing: false,
             expr: Input::default(),
@@ -116,36 +119,47 @@ impl<'a> App<'a> {
 
     /// Boucle principale, jusqu'à l'appui sur Home, ou sur Retour quand il n'y a
     /// plus rien à effacer.
+    #[cfg(target_os = "none")]
     pub fn run(&mut self) {
+        self.start();
+        while self.step() {
+            eadk::sleep_ms(50);
+        }
+    }
+
+    /// Premier dessin.
+    pub fn start(&mut self) {
         self.draw();
         // Une touche encore enfoncée au lancement ne compte pas.
-        let mut previous = Keys::scan();
-        loop {
-            let keys = Keys::scan();
-            let mut pressed = keys.newly_pressed(previous);
-            self.held = if pressed.is_empty() && !keys.is_empty() { self.held + 1 } else { 0 };
-            if self.held >= REPEAT_DELAY && self.held % 2 == 0 {
-                pressed = keys.repeatable();
-            }
-            if pressed.contains(Key::Home) {
-                // Le système intercepte Home : il interrompt l'application et
-                // remet en état sa propre mémoire, que la nôtre recouvre.
-                // Revenir de nous-mêmes au même moment peut le faire planter,
-                // donc on le laisse faire. Le retour n'est qu'un secours.
-                eadk::sleep_ms(HOME_TIMEOUT_MS);
-                return;
-            }
-            // Le système n'intercepte pas Retour : on peut rendre la main aussitôt.
-            if pressed.contains(Key::Back) && self.can_quit() {
-                return;
-            }
-            if !pressed.is_empty() {
-                self.handle(pressed);
-                self.draw();
-            }
-            eadk::sleep_ms(50);
-            previous = keys;
+        self.previous = Keys::scan();
+    }
+
+    /// Un tour de boucle ; faux quand l'application doit se fermer.
+    pub fn step(&mut self) -> bool {
+        let keys = Keys::scan();
+        let mut pressed = keys.newly_pressed(self.previous);
+        self.held = if pressed.is_empty() && !keys.is_empty() { self.held + 1 } else { 0 };
+        if self.held >= REPEAT_DELAY && self.held % 2 == 0 {
+            pressed = keys.repeatable();
         }
+        if pressed.contains(Key::Home) {
+            // Le système intercepte Home : il interrompt l'application et
+            // remet en état sa propre mémoire, que la nôtre recouvre.
+            // Revenir de nous-mêmes au même moment peut le faire planter,
+            // donc on le laisse faire. Le retour n'est qu'un secours.
+            eadk::sleep_ms(HOME_TIMEOUT_MS);
+            return false;
+        }
+        // Le système n'intercepte pas Retour : on peut rendre la main aussitôt.
+        if pressed.contains(Key::Back) && self.can_quit() {
+            return false;
+        }
+        if !pressed.is_empty() {
+            self.handle(pressed);
+            self.draw();
+        }
+        self.previous = keys;
+        true
     }
 
     /// Sur le champ f(x) vide, Retour quitte l'application.
