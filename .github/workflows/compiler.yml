@@ -67,7 +67,7 @@ jobs:
           memoire=$((0x$(nm app.elf | awk '$3 == "_heap_start" { print $1 }') - 0x20000000))
           echo "::notice title=Tailles::fichier $fichier, calculatrice $calculatrice, mémoire fixe $memoire (octets)"
           echo "::notice title=Essai::$(sed -z 's/\n/%0A/g' essai.txt)"
-          echo "::notice title=Fonctions::$(nm -S --size-sort app.elf | grep -v '[$]t' | tail -90 | tac | awk '{print $2, $4}' | sed -z 's/\n/%0A/g')"
+          echo "::notice title=Sections::$(readelf -SW rustymaths.nwa | awk '{print $2, $3, $4, $6, $7}' | sed -z 's/\n/%0A/g')"
       # archive: false donne directement le .nwa, sans zip.
       - uses: actions/upload-artifact@v7
         with:
