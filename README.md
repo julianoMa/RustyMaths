@@ -77,7 +77,7 @@ RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est p
 
 1. Tape ta fonction, par exemple `x^3-3x+1`, puis appuie sur `EXE`.
 2. Choisis une question avec les flèches, puis appuie sur `EXE`.
-3. Appuie sur `Retour` pour revenir en arrière.
+3. Appuie sur `Retour` pour revenir en arrière, et pour quitter quand le champ est vide.
 
 | Touche | Dans un tableau ou sur une courbe |
 | --- | --- |

@@ -98,7 +98,8 @@ impl<'a> App<'a> {
         }
     }
 
-    /// Boucle principale, jusqu'à l'appui sur Home.
+    /// Boucle principale, jusqu'à l'appui sur Home, ou sur Retour quand il n'y a
+    /// plus rien à effacer.
     pub fn run(&mut self) {
         self.draw();
         // Une touche encore enfoncée au lancement ne compte pas.
@@ -119,6 +120,10 @@ impl<'a> App<'a> {
                 eadk::sleep_ms(HOME_TIMEOUT_MS);
                 return;
             }
+            // Le système n'intercepte pas Retour : on peut rendre la main aussitôt.
+            if pressed.contains(Key::Back) && self.can_quit() {
+                return;
+            }
             if !pressed.is_empty() {
                 self.handle(pressed);
                 self.draw();
@@ -126,6 +131,11 @@ impl<'a> App<'a> {
             eadk::sleep_ms(50);
             previous = keys;
         }
+    }
+
+    /// Sur le champ f(x) vide, Retour quitte l'application.
+    fn can_quit(&self) -> bool {
+        matches!(self.screen, Screen::Home) && !self.choosing && self.expr.is_empty()
     }
 
     fn question(&self) -> Question {
@@ -347,6 +357,8 @@ impl<'a> App<'a> {
         }
         if self.choosing {
             ui::help("EXE : ouvrir", "", "Retour : modifier f(x)");
+        } else if self.can_quit() {
+            ui::help("", "", "Retour : quitter");
         } else {
             ui::help("EXE : choisir", "", "Retour : effacer");
         }
