@@ -1,7 +1,7 @@
 # Développer RustyMaths
 
 RustyMaths est un portage en Rust de MathLM, réalisé à partir du code C reconstruit
-depuis `mathlm.nwa`. Les poids du modèle sont inchangés. Pour simplement installer
+depuis `mathlm.nwa`. Le modèle a ensuite été réentraîné. Pour simplement installer
 l'application, suivez le [README](../README.md).
 
 ## Compiler
@@ -62,6 +62,6 @@ Le moteur ne dépend pas de la calculatrice. Indiquez la cible de votre machine
   signature.
 - Un token hors vocabulaire (`_`, impossible à saisir) est refusé au lieu de lire
   hors des poids.
-
-Le modèle se trompe parfois : il donne `exp(x)+x*exp(x)` pour la dérivée de
-`exp(x^2)`. Ces erreurs viennent des poids, donc de l'original.
+- Les poids : le modèle a été réentraîné, à taille égale. Il réussit 584 des 600
+  questions du grand test, contre 86 avec les poids d'origine. Voir
+  [entrainement](../entrainement/README.md).

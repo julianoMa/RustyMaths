@@ -104,7 +104,7 @@ RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est p
 ## Peut-on se fier aux réponses ?
 
 - **Dérivée, primitive, équation et limite** viennent de l'IA, qui **se trompe parfois**.
-  Par exemple, sa dérivée de `exp(x^2)` est fausse. Vérifie toujours le résultat.
+  Par exemple, sa primitive de `cos(x)^2` est fausse. Vérifie toujours le résultat.
 - **Les tableaux et la courbe** sont calculés sans l'IA. Ils sont plus fiables, mais
   deux zéros très proches peuvent échapper à la recherche quand la fonction n'est pas
   un polynôme.
