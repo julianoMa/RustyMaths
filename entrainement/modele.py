@@ -17,6 +17,9 @@ from vocabulaire import EOS, MAX_LEN, OUTPUT_END, PAD, VOCAB_SIZE
 DIM, N_LAYERS, N_HEADS, HIDDEN_DIM = 256, 7, 8, 512
 HEAD_DIM = DIM // N_HEADS
 NORM_EPS = 1e-6
+# Octets du fichier de poids : une couche, puis tout le reste.
+LAYER_BYTES = 282137
+OTHER_BYTES = 11413
 
 
 def round_ste(x):
@@ -106,10 +109,10 @@ def rotate(x, rope):
 
 
 class Model(nn.Module):
-    def __init__(self):
+    def __init__(self, n_layers=N_LAYERS):
         super().__init__()
         self.embed = QuantLinear(VOCAB_SIZE, DIM, 4, False)
-        self.layers = nn.ModuleList(Layer() for _ in range(N_LAYERS))
+        self.layers = nn.ModuleList(Layer() for _ in range(n_layers))
         self.final_norm = RmsNorm()
         angle = torch.arange(MAX_LEN)[:, None] / 10000 ** (torch.arange(0, HEAD_DIM, 2) / HEAD_DIM)
         self.register_buffer("cos", angle.cos(), persistent=False)
@@ -169,12 +172,15 @@ def _matrices(model):
 
 
 def load_weights(path):
-    """Lit un weights.bin. Renvoie le modèle et l'en-tête, à garder tel quel."""
+    """Lit un weights.bin, quel que soit son nombre de couches.
+
+    Renvoie le modèle et l'en-tête, à garder tel quel.
+    """
     with open(path, "rb") as file:
         data = file.read()
     if data[:4] != b"MLM4":
         raise ValueError(f"{path} n'est pas un fichier de poids MLM4")
-    model, at = Model(), 16
+    model, at = Model(max(1, (len(data) - OTHER_BYTES) // LAYER_BYTES)), 16
 
     def take(n):
         nonlocal at
@@ -208,7 +214,7 @@ def load_weights(path):
 
 
 def save_weights(model, header, path):
-    """Écrit un weights.bin, toujours de la même taille."""
+    """Écrit un weights.bin, dont la taille ne dépend que du nombre de couches."""
     out = bytearray(header)
     with torch.no_grad():
         for m in _matrices(model):

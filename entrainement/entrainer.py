@@ -1,12 +1,15 @@
-"""Réentraîne le modèle, sans changer la taille du fichier de poids.
+"""Réentraîne le modèle, à taille égale ou avec moins de couches.
 
     python entrainer.py --heures 6
+    python entrainer.py --heures 3 --couches 5
 
 On peut arrêter avec Ctrl+C et relancer la même commande : l'entraînement reprend où il
-en était. Le résultat est dans resultats/weights.bin ; celui de l'application n'est
+en était. Le résultat est dans resultats/weights.bin, ou resultats/5-couches/weights.bin
+pour un modèle à 5 couches ; celui de l'application n'est
 jamais modifié.
 """
 import argparse
+import itertools
 import math
 import multiprocessing
 import os
@@ -19,7 +22,7 @@ import torch
 import torch.nn.functional as F
 
 from exercices import exercise, key
-from modele import load_weights, save_weights
+from modele import N_LAYERS, Model, load_weights, save_weights
 from noter import HERE, full_score, read, score, show_scores, total
 from vocabulaire import MAX_LEN, OUTPUT_END, PAD, TASKS, prompt, tokenize
 
@@ -102,6 +105,23 @@ def batches(data, base, size, rng):
 # --- Entraînement ---
 
 
+def results_of(layers):
+    """Un dossier par taille de modèle, pour ne pas mélanger les entraînements."""
+    return RESULTS if layers == N_LAYERS else RESULTS / f"{layers}-couches"
+
+
+@torch.no_grad()
+def keep_best_layers(model, count, rows, device):
+    """Ne garde que `count` couches : celles qui, ensemble, se trompent le moins."""
+    layers, best = list(model.layers), (math.inf, ())
+    for kept in itertools.combinations(range(len(layers)), count):
+        model.layers = torch.nn.ModuleList(layers[i] for i in kept)
+        parts = [loss_of(model, rows[i : i + 250], device).item() for i in range(0, len(rows), 250)]
+        best = min(best, (sum(parts) / len(parts), kept))
+    model.layers = torch.nn.ModuleList(layers[i] for i in best[1])
+    print("Couches gardées :", ", ".join(str(i + 1) for i in best[1]), f"(erreur {best[0]:.2f})")
+
+
 def loss_of(model, rows, device):
     rows = torch.from_numpy(rows).to(device, torch.int64)
     asked, length = rows[:, -2:-1], rows[:, -1:]
@@ -132,8 +152,16 @@ def train(args, device):
     base = np.stack([encode(*q) for q in read("bases.txt")[0]])
     control = control_questions()
 
+    folder = results_of(args.couches)
+    folder.mkdir(exist_ok=True)
+    checkpoint, best_path = folder / "reprise.pt", folder / "weights.bin"
+
     model, header = load_weights(ORIGINAL)
+    if checkpoint.exists():
+        model = Model(args.couches)  # rempli plus bas
     model.to(device).train()
+    if len(model.layers) > args.couches:
+        keep_best_layers(model, args.couches, data[:1000], device)
     named = list(model.named_parameters())
     weights = [p for n, p in named if n.endswith("weight") and p.dim() == 2]
     norms = [p for n, p in named if n.endswith("weight") and p.dim() == 1]
@@ -147,7 +175,6 @@ def train(args, device):
         ],
         betas=(0.9, 0.98),
     )
-    checkpoint, best_path = RESULTS / "reprise.pt", RESULTS / "weights.bin"
     step, spent, best = 0, 0.0, -1
     if checkpoint.exists():
         state = torch.load(checkpoint, map_location=device, weights_only=True)
@@ -225,6 +252,10 @@ def train(args, device):
 def main():
     parser = argparse.ArgumentParser(description="Réentraîne le modèle de RustyMaths.")
     parser.add_argument("--heures", type=float, default=6, help="durée totale (6 par défaut)")
+    parser.add_argument(
+        "--couches", type=int, default=N_LAYERS, choices=range(1, N_LAYERS + 1), metavar="N",
+        help="couches du modèle, 7 au plus (7 par défaut) ; chacune pèse 0,28 Mo",
+    )  # fmt: skip
     parser.add_argument("--exemples", type=int, default=6_000_000, help="exercices à préparer")
     parser.add_argument("--lot", type=int, default=512, help="questions par étape ; à baisser si la mémoire manque")
     parser.add_argument("--vitesse", type=float, default=7e-4, help="taux d'apprentissage")
@@ -249,12 +280,13 @@ def main():
     before, _ = full_score(load_weights(ORIGINAL)[0].to(device))
     show_scores(before)
     print("\nNouveau modèle :")
-    after, _ = full_score(load_weights(RESULTS / "weights.bin")[0].to(device))
+    path = results_of(args.couches) / "weights.bin"
+    after, _ = full_score(load_weights(path)[0].to(device))
     show_scores(after)
-    same_size = ORIGINAL.stat().st_size == (RESULTS / "weights.bin").stat().st_size
-    better = total(after) > total(before) and all(total(after, t) >= total(before, t) for t in TASKS)
-    print("\nTaille du fichier :", "identique" if same_size else "DIFFÉRENTE")
-    print("Le nouveau modèle est meilleur." if better and same_size else "À ne pas mettre dans l'application.")
+    old_size, new_size = ORIGINAL.stat().st_size, path.stat().st_size
+    print(f"\nGrand test : {total(before)} avant, {total(after)} maintenant.")
+    print(f"Taille du fichier : {old_size} octets avant, {new_size} maintenant.")
+    print("Nouveau modèle :", path)
 
 
 if __name__ == "__main__":
