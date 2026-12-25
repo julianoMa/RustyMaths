@@ -13,13 +13,14 @@ pub const DRAW_PERIOD: i32 = 3;
 const SLOW_STEPS: i32 = 78;
 
 /// Une par lancement. Au plus 44 caractères, sans accent circonflexe (voir `ui::text`).
-static TIPS: [&str; 12] = [
+static TIPS: [&str; 13] = [
     "Astuce : shift montre toutes les touches",
     "Astuce : Outils change thème et couleur",
     "Accueil : Haut rouvre tes fonctions",
     "Accueil : i ouvre les nombres complexes",
     "Accueil : EXE puis 1 à 9 ouvre une question",
     "Résultat : EXE montre les étapes",
+    "Étapes : OK les montre toutes d'un coup",
     "Tableau : EXE dessine la courbe",
     "Variations : Var change l'intervalle",
     "Courbe : + et - pour zoomer",

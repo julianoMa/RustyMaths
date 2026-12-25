@@ -6,7 +6,7 @@ use crate::ui::{
 };
 
 /// Nombre de réglages.
-pub const ROWS: usize = 2;
+pub const ROWS: usize = 3;
 const HEIGHT: i32 = 46;
 const GAP: i32 = 6;
 
@@ -14,14 +14,16 @@ const GAP: i32 = 6;
 pub fn choice(settings: &Settings, row: usize) -> (u8, u8) {
     match row {
         0 => (2, settings.dark as u8),
-        _ => (ui::PALETTES.len() as u8, settings.color),
+        1 => (ui::PALETTES.len() as u8, settings.color),
+        _ => (2, settings.all_steps as u8),
     }
 }
 
 pub fn choose(settings: &mut Settings, row: usize, choice: u8) {
     match row {
         0 => settings.dark = choice == 1,
-        _ => settings.color = choice,
+        1 => settings.color = choice,
+        _ => settings.all_steps = choice == 1,
     }
 }
 
@@ -29,7 +31,9 @@ fn texts(settings: &Settings, row: usize) -> (&'static str, &'static str, &'stat
     match row {
         0 if settings.dark => ("Thème", "sombre", "Fond noir, texte blanc"),
         0 => ("Thème", "clair", "Fond blanc, texte noir"),
-        _ => ("Couleur", ui::palette().name, ""),
+        1 => ("Couleur", ui::palette().name, ""),
+        _ if settings.all_steps => ("Étapes", "toutes", "Toute la méthode d'un coup"),
+        _ => ("Étapes", "une par une", "Pour chercher avant de voir"),
     }
 }
 

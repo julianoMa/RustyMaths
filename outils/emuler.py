@@ -79,13 +79,15 @@ SESSIONS = [
     "xtx)!8!0,V!======",
     "xtx)!8!0,2!V=====",
     "rxp3+1)!8!2,0!====",
-    # Étapes de calcul, jusqu'en bas.
+    # Étapes de calcul, jusqu'en bas : une par une, puis toutes avec OK ou un réglage.
     "xp2*exp3x)!1!vvvvvvvv^=====",
-    "xp3-6xp2+11x-6!4!vvvvvvvvvvvvvv=====",
-    "xp2*sx)!8!vvvvvvvvvv=====",
+    "xp3-6xp2+11x-6!4!!!vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv=====",
+    "xp3-6xp2+11x-6!4!!!ovvvvvvvvvvvvvv^!!=====",
+    "xp2*sx)!8!ovvvvvvvvvv=====",
+    "Tvv>=xp2*sx)!8!vvvvvvvvvv!!Tvv<=v!=====",
     "lxp2-3x+1)!4!vvvvvvvvvvvvvv=====",
     "(xp2-4)/(x-2)!72!!vvv=====",
-    "((x+1)*exp2x)*sx))/(1+xp2)!1!vvvvvvvvvvvvvvvv=====",
+    "((x+1)*exp2x)*sx))/(1+xp2)!1!ovvvvvvvvvvvvvvvv=====",
     # Tableaux et courbes.
     "xp2-5x+6!6>>!>!V0,5!====",
     "xp3-3x+1!3>>!<!====",
@@ -293,7 +295,7 @@ def check_save():
         data = file.read()
     content = b"essai.py\0\1print(1)\0"
     script = struct.pack("<H", 2 + len(content)) + content
-    first = Calculator(data, "T>v>>=x+1!!====", script)
+    first = Calculator(data, "T>v>>v>=x+1!!====", script)
     first.run()
     kept = bytes(first.uc.mem_read(SCRIPTS + 4, SCRIPTS_SIZE))
     # Les paramètres, l'historique, sa première fonction, puis sa dérivée : sans
@@ -306,14 +308,14 @@ def check_save():
     changed = [i for i, (a, b) in enumerate(zip(kept, after)) if a != b]
     if not (kept.startswith(script) and changed == [kept.find(name) + len(name) + 2]):
         raise RuntimeError("La zone des scripts Python a été abîmée.")
-    if not {"sombre", "violet"} <= set(second.all_texts):
+    if not {"sombre", "violet", "toutes"} <= set(second.all_texts):
         raise RuntimeError("Le thème sombre ou la couleur n'a pas été gardé.")
     # Un fichier d'avant les couleurs : leurs bits, à côté du nombre de fonctions, sont nuls.
     old = bytearray(kept)
     old[kept.find(name) + len(name) + 3] &= 7
     third = Calculator(data, "T=^!!!====", bytes(old))
     third.run()
-    if not {"sombre", "orange"} <= set(third.all_texts):
+    if not {"sombre", "orange", "une par une"} <= set(third.all_texts):
         raise RuntimeError("Un ancien fichier n'est plus lu.")
     print("Réglages et historique gardés après la fermeture, ancien fichier compris")
 

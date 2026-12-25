@@ -8,10 +8,10 @@ use crate::history::{History, CAPACITY};
 
 const NAME: &[u8] = b"rustymaths.sav\0";
 const EXPR: usize = 64;
-/// Version, thème (un bit) et astuce (les sept autres), nombre de fonctions (trois bits) et
-/// couleur (les trois suivants), puis pour chaque fonction sa longueur et son texte. Les
-/// premières versions laissaient à zéro les bits de la couleur : leurs fichiers se lisent
-/// toujours.
+/// Version, thème (un bit) et astuce (les sept autres), nombre de fonctions (trois bits),
+/// couleur (les trois suivants) et étapes (un bit), puis pour chaque fonction sa longueur et son texte. Les
+/// premières versions laissaient à zéro les bits de la couleur et des étapes : leurs
+/// fichiers se lisent toujours.
 pub const SIZE: usize = 4 + CAPACITY * EXPR;
 const VERSION: [u8; 2] = *b"R1";
 const RECORD: usize = 2 + NAME.len() + SIZE;
@@ -23,6 +23,8 @@ pub struct Settings {
     pub tip: u8,
     /// Numéro de la couleur de l'application, de 0 à 7.
     pub color: u8,
+    /// Montrer d'un coup toutes les étapes d'une réponse, et non une par une.
+    pub all_steps: bool,
 }
 
 fn size_at(records: &[u8], at: usize) -> Option<usize> {
@@ -66,7 +68,7 @@ pub fn write(data: &mut [u8; SIZE], settings: &Settings, history: &History) {
     let items = history.items();
     data[..2].copy_from_slice(&VERSION);
     data[2] = settings.tip << 1 | settings.dark as u8;
-    data[3] = (settings.color & 7) << 3 | items.len() as u8;
+    data[3] = (settings.all_steps as u8) << 6 | (settings.color & 7) << 3 | items.len() as u8;
     for (slot, item) in data[4..].chunks_exact_mut(EXPR).zip(items) {
         let text = item.as_bytes();
         slot[0] = text.len() as u8;
@@ -87,7 +89,12 @@ pub fn read(data: &[u8; SIZE], history: &mut History) -> Option<Settings> {
             history.push(text);
         }
     }
-    Some(Settings { dark: data[2] & 1 == 1, tip: data[2] >> 1, color: data[3] >> 3 & 7 })
+    Some(Settings {
+        dark: data[2] & 1 == 1,
+        tip: data[2] >> 1,
+        color: data[3] >> 3 & 7,
+        all_steps: data[3] >> 6 & 1 == 1,
+    })
 }
 
 #[cfg(test)]
@@ -115,7 +122,7 @@ mod tests {
         let mut data = [0; SIZE];
         let mut empty = History::new();
         assert!(read(&data, &mut empty).is_none() && empty.items().is_empty());
-        let settings = Settings { dark: true, tip: 5, color: 4 };
+        let settings = Settings { dark: true, tip: 5, color: 4, all_steps: true };
         write(&mut data, &settings, &history);
         let mut found = History::new();
         assert_eq!(read(&data, &mut found), Some(settings));

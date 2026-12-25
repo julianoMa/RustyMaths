@@ -59,7 +59,7 @@ fn digits(n: u64) -> ([u8; 20], usize) {
     }
 }
 
-pub(crate) fn push_int<const N: usize>(n: i64, out: &mut Text<N>) {
+pub fn push_int<const N: usize>(n: i64, out: &mut Text<N>) {
     let (digits, at) = digits(n.unsigned_abs());
     if n < 0 {
         out.push(b"-");

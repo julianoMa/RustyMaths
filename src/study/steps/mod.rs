@@ -94,6 +94,31 @@ impl Steps {
             .map(|l| (l.look, l.label, &self.text[l.start as usize..l.end as usize]))
     }
 
+    /// La ligne `i` va-t-elle avec celle d'avant ? Une étape à découvrir est faite de lignes
+    /// qui n'ont de sens qu'ensemble : un titre et sa règle, ou une phrase et sa fin.
+    fn continues(&self, i: usize) -> bool {
+        let (before, line) = (self.lines[i - 1], self.lines[i]);
+        let is_formula = |line: Line| line.look == Look::Plain && line.label.is_empty();
+        if line.look == Look::Result {
+            return false;
+        }
+        before.look == Look::Title
+            || before.start == before.end && before.label.ends_with(':')
+            || line.label.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+            || is_formula(before) && is_formula(line)
+    }
+
+    /// Nombre d'étapes à découvrir une par une.
+    pub fn count(&self) -> usize {
+        (0..self.len).filter(|&i| i == 0 || !self.continues(i)).count()
+    }
+
+    /// Nombre de lignes des `count` premières étapes.
+    pub fn lines_of(&self, count: usize) -> usize {
+        let mut starts = (0..self.len).filter(|&i| i == 0 || !self.continues(i));
+        starts.nth(count).unwrap_or(self.len)
+    }
+
     fn clear(&mut self) {
         (self.len, self.used, self.full) = (0, 0, false);
     }

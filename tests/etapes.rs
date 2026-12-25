@@ -63,6 +63,31 @@ fn methodes() {
     }
 }
 
+/// Les étapes à découvrir une par une : combien, et le nombre de lignes de chacune.
+#[test]
+fn une_par_une() {
+    for (task, expr, point, expected) in [
+        // La règle avec le titre, u et u', le résultat brut, puis simplifié.
+        (Derive, "1/(x+x)", "", &[2, 1, 1, 1][..]),
+        // « on remplace x par 2 » finit une phrase.
+        (Limit, "x^2", "2", &[3, 1, 1]),
+        // « ou x=... » et « où k est un entier » vont avec ce qui précède.
+        (Solve, "sin(x)-1/2", "", &[1, 1, 1, 2, 2]),
+    ] {
+        let mut memory = Box::new(Memory::new());
+        let mut answer = Text::<168>::new();
+        let (expr, point) = (expr.as_bytes(), point.as_bytes());
+        memory.new_workspace().exact(task, expr, point, &mut answer).unwrap();
+        let work = memory.new_workspace();
+        assert!(work.explain(task, expr, point, answer.as_bytes()));
+        let steps = &work.steps;
+        let ends: Vec<_> = (0..=steps.count()).map(|count| steps.lines_of(count)).collect();
+        let sizes: Vec<_> = ends.windows(2).map(|w| w[1] - w[0]).collect();
+        assert_eq!(sizes, expected);
+        assert_eq!((steps.lines_of(steps.count()), steps.lines_of(99)), (steps.len(), steps.len()));
+    }
+}
+
 /// Mieux vaut ne rien montrer qu'une méthode qui ne convient pas.
 #[test]
 fn sans_methode_claire() {

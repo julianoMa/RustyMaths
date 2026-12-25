@@ -221,6 +221,8 @@ pub struct App<'a> {
     held: u32,
     /// Touches enfoncées au tour précédent.
     previous: Keys,
+    /// Nombre d'étapes découvertes de la dernière réponse ; 0 avant de les ouvrir.
+    revealed: usize,
     /// Retour vient d'arrêter un calcul.
     stopped: bool,
     tile: Place,
@@ -254,6 +256,7 @@ impl<'a> App<'a> {
             shown: (0, View::EMPTY),
             held: 0,
             previous: Keys::default(),
+            revealed: 0,
             stopped: false,
             tile: (0, 0),
             choosing: false,
@@ -416,13 +419,22 @@ impl<'a> App<'a> {
             }
             Screen::Loading(_) | Screen::Computing => {}
             Screen::Answer(answer, verdict) if enter && has_steps => {
+                self.revealed = self.revealed.max(1);
                 self.screen = Screen::Steps(0, answer, verdict);
             }
             Screen::Steps(top, answer, verdict) => {
-                if enter || pressed.contains(Key::Back) {
+                let hidden = self.has_hidden_steps();
+                if hidden && pressed.contains(Key::Ok) {
+                    self.revealed = usize::MAX;
+                } else if hidden && enter {
+                    self.screen = Screen::Steps(self.reveal(top), answer, verdict);
+                } else if enter || pressed.contains(Key::Back) {
                     self.screen = Screen::Answer(answer, verdict);
-                } else if let Some(top) = self.scroll(top, pressed) {
-                    self.screen = Screen::Steps(top, answer, verdict);
+                } else if let Some(next) = self.scroll(top, pressed) {
+                    // En bas, un nouvel appui montre la suite ; pas une touche gardée enfoncée.
+                    let end = pressed.contains(Key::Down) && next == top && self.held == 0;
+                    let next = if hidden && end { self.reveal(top) } else { next };
+                    self.screen = Screen::Steps(next, answer, verdict);
                 } else {
                     self.leave(pressed);
                 }
@@ -639,12 +651,39 @@ impl<'a> App<'a> {
         }
     }
 
+    /// Nombre d'étapes à montrer sous une réponse.
+    fn steps_shown(&self) -> usize {
+        if self.settings.all_steps {
+            usize::MAX
+        } else {
+            self.revealed
+        }
+    }
+
+    fn has_hidden_steps(&self) -> bool {
+        self.memory.current().is_some_and(|work| self.steps_shown() < work.steps.count())
+    }
+
+    /// Découvre une étape de plus, et renvoie la première ligne à montrer pour la voir.
+    fn reveal(&mut self, top: usize) -> usize {
+        let Some(work) = self.memory.current() else { return top };
+        let new = work.steps.lines_of(self.revealed);
+        self.revealed += 1;
+        steps_view::follow(work, top, new, work.steps.lines_of(self.revealed))
+    }
+
     /// Première ligne à montrer après l'appui sur une flèche.
-    fn scroll(&mut self, top: usize, pressed: Keys) -> Option<usize> {
+    fn scroll(&self, top: usize, pressed: Keys) -> Option<usize> {
         if pressed.contains(Key::Up) {
             Some(top.saturating_sub(1))
         } else if pressed.contains(Key::Down) {
-            let more = self.memory.workspace().is_some_and(|w| steps_view::overflows(w, top));
+            // Seules les étapes sous une réponse se découvrent.
+            let steps = matches!(self.screen, Screen::Steps(..));
+            let count = if steps { self.steps_shown() } else { usize::MAX };
+            let more = self
+                .memory
+                .current()
+                .is_some_and(|work| steps_view::overflows(work, top, work.steps.lines_of(count)));
             Some(top + more as usize)
         } else {
             None
@@ -863,6 +902,7 @@ impl<'a> App<'a> {
         self.stopped = result.is_none();
         self.screen = match result {
             Some(screen) => {
+                self.revealed = 0;
                 self.keep(screen);
                 screen
             }
@@ -1042,6 +1082,7 @@ impl<'a> App<'a> {
         });
 
         let has_steps = self.has_steps();
+        let shown = self.steps_shown();
         let expr = self.expr.as_bytes();
         match &self.screen {
             // Dessiné plus haut.
@@ -1076,7 +1117,7 @@ impl<'a> App<'a> {
             Screen::Integral(value) => self.draw_integral(value),
             &Screen::Steps(top, ..) => {
                 if let Some(work) = self.memory.workspace() {
-                    steps_view::draw(work, top, "", "Retour : réponse");
+                    steps_view::draw_first(work, top, shown);
                 }
             }
             &Screen::Report(top) => {
