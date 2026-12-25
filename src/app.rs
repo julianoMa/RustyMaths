@@ -153,7 +153,7 @@ enum Screen {
     Curve(usize),
 }
 
-/// Le dernier résultat et ce qui l'a donné, pour le rouvrir sans le recalculer.
+/// Un résultat et ce qui l'a donné, pour l'ouvrir sans le recalculer.
 struct Kept {
     tile: Place,
     expr: Text<64>,
@@ -161,9 +161,10 @@ struct Kept {
     detail: Text<32>,
     relation: usize,
     screen: Screen,
-    /// Le tableau et les étapes restent dans `memory` jusqu'au calcul suivant : voir
-    /// `Memory::uses`.
-    uses: u32,
+    /// Voir `App::impossible`.
+    impossible: bool,
+    /// Numéro du calcul : le tableau et les étapes sont dans `memory`, tant qu'elle les garde.
+    id: u32,
 }
 
 /// Ce qui cache l'écran, et le laisse revenir en se fermant.
@@ -199,6 +200,10 @@ const LOOP_MS: u32 = 20;
 /// tous les dixièmes de seconde.
 const REPEAT_DELAY: u32 = 20;
 const REPEAT_PERIOD: u32 = 5;
+/// Tours de boucle sans toucher à rien avant de calculer d'avance la question choisie.
+const AHEAD_DELAY: u32 = 5;
+/// Dans le navigateur, une touche ne peut pas arrêter un calcul, d'ailleurs bien plus court.
+const CAN_PREPARE: bool = cfg!(target_os = "none");
 /// Temps laissé au système pour fermer l'application.
 const HOME_TIMEOUT_MS: u32 = 3000;
 
@@ -206,7 +211,15 @@ pub struct App<'a> {
     model: Model<'a>,
     memory: &'a mut Memory,
     screen: Screen,
-    kept: Option<Kept>,
+    /// Le dernier résultat ouvert.
+    last: Option<Kept>,
+    /// Celui qui a été calculé d'avance, ou l'avant-dernier.
+    ahead: Option<Kept>,
+    /// Tours de boucle depuis la dernière touche.
+    idle: u32,
+    /// Ce qui arrête le calcul en cours : Retour, ou n'importe quelle touche s'il est fait
+    /// d'avance.
+    stop: fn() -> bool,
     settings: Settings,
     overlay: Option<Overlay>,
     /// Écran déjà dessiné, pour n'effacer que quand il change.
@@ -247,7 +260,10 @@ impl<'a> App<'a> {
             model,
             memory,
             screen: Screen::Loading(0),
-            kept: None,
+            last: None,
+            ahead: None,
+            idle: 0,
+            stop: eadk::wants_stop,
             settings: Settings::default(),
             overlay: None,
             drawn: None,
@@ -303,7 +319,13 @@ impl<'a> App<'a> {
 
     /// Un tour de boucle ; faux quand l'application doit se fermer.
     pub fn step(&mut self) -> bool {
-        let keys = Keys::scan();
+        let mut keys = Keys::scan();
+        self.idle = if keys.is_empty() { self.idle.saturating_add(1) } else { 0 };
+        if self.idle == AHEAD_DELAY && self.can_prepare() {
+            // La touche qui l'arrête agit dès maintenant, comme si elle venait d'être lue.
+            keys = self.prepare();
+            self.idle = if keys.is_empty() { self.idle } else { 0 };
+        }
         let mut pressed = keys.newly_pressed(self.previous);
         self.held = if pressed.is_empty() && !keys.is_empty() { self.held + 1 } else { 0 };
         if self.held >= REPEAT_DELAY && self.held % REPEAT_PERIOD == 0 {
@@ -794,13 +816,12 @@ impl<'a> App<'a> {
 
     // --- Calcul ---
 
-    /// Cherche une faute de saisie et place le curseur dessus.
-    fn find_mistake(&mut self) -> Option<Screen> {
+    /// Cherche une faute de saisie.
+    fn mistake(&mut self) -> Option<(Field, Mistake)> {
         let question = self.question();
         let work = self.memory.new_workspace();
-        if let Some(Mistake { at, message }) = work.mistake(self.expr.as_bytes()) {
-            self.expr.move_to(at);
-            return Some(Screen::Mistake(Field::Function, message));
+        if let Some(mistake) = work.mistake(self.expr.as_bytes()) {
+            return Some((Field::Function, mistake));
         }
         let (field, mistake) = match question {
             Question::Ask(Task::Limit) => (Field::Point, work.point_mistake(self.point.as_bytes())),
@@ -813,8 +834,14 @@ impl<'a> App<'a> {
             }
             _ => return None,
         };
-        let Mistake { at, message } = mistake?;
+        Some((field, mistake?))
+    }
+
+    /// Cherche une faute de saisie et place le curseur dessus.
+    fn find_mistake(&mut self) -> Option<Screen> {
+        let (field, Mistake { at, message }) = self.mistake()?;
         match field {
+            Field::Function => self.expr.move_to(at),
             Field::Point => self.point.move_to(at),
             Field::Interval => self.interval.move_to(at),
             _ => self.right.move_to(at),
@@ -864,28 +891,83 @@ impl<'a> App<'a> {
         }
     }
 
-    /// Le dernier résultat, s'il répond à la même question avec la même saisie.
-    fn reopen(&self) -> Option<Screen> {
-        let kept = self.kept.as_ref()?;
-        let same = kept.uses == self.memory.uses()
-            && kept.tile == self.tile
-            && kept.expr.as_bytes() == self.expr.as_bytes()
-            && kept.detail.as_bytes() == self.detail()
-            && (kept.relation == self.relation || self.question() != Question::Inequality);
-        same.then_some(kept.screen)
+    /// Ce résultat est-il en mémoire, et répond-il à la même question avec la même saisie ?
+    fn fits(&self, kept: &Option<Kept>) -> bool {
+        kept.as_ref().is_some_and(|kept| {
+            self.memory.holds(kept.id)
+                && kept.tile == self.tile
+                && kept.expr.as_bytes() == self.expr.as_bytes()
+                && kept.detail.as_bytes() == self.detail()
+                && (kept.relation == self.relation || self.question() != Question::Inequality)
+        })
     }
 
-    fn keep(&mut self, screen: Screen) {
+    /// Le résultat demandé, s'il est déjà connu.
+    fn reopen(&mut self) -> Option<Screen> {
+        if !self.fits(&self.last) {
+            if !self.fits(&self.ahead) {
+                return None;
+            }
+            core::mem::swap(&mut self.last, &mut self.ahead);
+            self.revealed = 0;
+        }
+        let last = self.last.as_ref()?;
+        self.impossible = last.impossible;
+        self.memory.show(last.id);
+        Some(last.screen)
+    }
+
+    /// De quoi rouvrir `screen`, que le dernier calcul vient de donner.
+    fn kept(&self, screen: Screen) -> Option<Kept> {
         let (mut expr, mut detail) = (Text::new(), Text::new());
         let whole = expr.push(self.expr.as_bytes()) && detail.push(self.detail());
-        let (tile, relation, uses) = (self.tile, self.relation, self.memory.uses());
-        self.kept = whole.then_some(Kept { tile, expr, detail, relation, screen, uses });
+        let (tile, relation, impossible) = (self.tile, self.relation, self.impossible);
+        let id = self.memory.id();
+        whole.then_some(Kept { tile, expr, detail, relation, screen, impossible, id })
+    }
+
+    /// La question choisie sur l'accueil peut-elle se calculer d'avance ? Seulement si elle
+    /// n'attend rien d'autre que f(x), et si on n'a pas déjà la réponse.
+    fn can_prepare(&self) -> bool {
+        CAN_PREPARE
+            && matches!(self.screen, Screen::Home)
+            && self.overlay.is_none()
+            && self.choosing
+            && SECTIONS[self.tile.0].uses_f
+            && !self.asks_first()
+            && !self.fits(&self.last)
+            && !self.fits(&self.ahead)
+    }
+
+    /// Calcule d'avance la réponse à la question choisie, sans rien montrer. Une touche
+    /// arrête tout aussitôt, et elle est renvoyée. Le dernier résultat reste en mémoire.
+    fn prepare(&mut self) -> Keys {
+        if let Some(last) = &self.last {
+            self.memory.set_aside(last.id);
+        }
+        let impossible = self.impossible;
+        self.stop = eadk::wants_key;
+        // Une faute de saisie ne se montre que si on ouvre la question.
+        let screen = if self.mistake().is_some() { None } else { self.result() };
+        self.stop = eadk::wants_stop;
+        let pressed = eadk::take_pressed();
+        // Un calcul arrêté ne vaut rien.
+        self.ahead = screen.filter(|_| pressed.is_empty()).and_then(|screen| self.kept(screen));
+        self.impossible = impossible;
+        pressed
+    }
+
+    /// Met f(x) en tête de l'historique.
+    fn remember(&mut self) {
+        self.memory.history.push(self.expr.as_bytes());
+        self.save();
     }
 
     fn compute(&mut self) {
         // Avant de chercher une faute, ce qui efface la mémoire.
         if let Some(screen) = self.reopen() {
             self.screen = screen;
+            self.remember();
             return;
         }
         let detail = matches!(self.screen, Screen::Detail);
@@ -893,8 +975,7 @@ impl<'a> App<'a> {
             self.screen = screen;
             return;
         }
-        self.memory.history.push(self.expr.as_bytes());
-        self.save();
+        self.remember();
         self.screen = Screen::Computing;
         self.draw();
 
@@ -903,7 +984,7 @@ impl<'a> App<'a> {
         self.screen = match result {
             Some(screen) => {
                 self.revealed = 0;
-                self.keep(screen);
+                self.last = self.kept(screen);
                 screen
             }
             // Là où le calcul a été demandé.
@@ -912,7 +993,7 @@ impl<'a> App<'a> {
         };
     }
 
-    /// L'écran qui répond à la question, ou `None` si Retour a arrêté le calcul.
+    /// L'écran qui répond à la question, ou `None` si `stop` a arrêté le calcul.
     fn result(&mut self) -> Option<Screen> {
         let question = self.question();
         if let Question::Ask(task) = question {
@@ -921,7 +1002,7 @@ impl<'a> App<'a> {
             return Some(screen);
         }
         let expr = self.expr.as_bytes();
-        let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
+        let work = self.memory.new_workspace().stop_when(self.stop);
         let done = match question {
             Question::Study(kind) => work.study(kind, expr, self.interval.as_bytes()),
             Question::FullStudy => work.full_study(expr, self.interval.as_bytes()),
@@ -943,9 +1024,9 @@ impl<'a> App<'a> {
     }
 
     /// Prépare les étapes d'une réponse sûre, s'il y a une méthode à montrer. `None` si
-    /// Retour a arrêté le calcul.
+    /// `stop` a arrêté le calcul.
     fn explain(&mut self, task: Task, screen: &Screen) -> Option<()> {
-        let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
+        let work = self.memory.new_workspace().stop_when(self.stop);
         let Screen::Answer(answer, Some(verdict)) = screen else { return Some(()) };
         if matches!(verdict, Verdict::Exact | Verdict::Rounded | Verdict::Right) {
             work.explain(task, self.expr.as_bytes(), self.point.as_bytes(), answer.as_bytes());
@@ -959,20 +1040,24 @@ impl<'a> App<'a> {
 
     /// Réponse calculée sans l'IA si possible. Sinon, réponse de l'IA suivie de sa
     /// vérification. L'IA et les calculs se partagent la même mémoire, l'un après
-    /// l'autre. `None` si Retour a arrêté le calcul.
+    /// l'autre. `None` si `stop` a arrêté le calcul.
     fn answer(&mut self, task: Task) -> Option<Screen> {
         let mut answer = Text::new();
         let expr = self.expr.as_bytes();
         let point = if task == Task::Limit { self.point.as_bytes() } else { b"" };
-        let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
+        let work = self.memory.new_workspace().stop_when(self.stop);
         let exact = work.exact(task, expr, point, &mut answer);
         if work.is_stopped() {
             return None;
         }
         let rounded = match exact {
             Ok(Verdict::Rounded) => {
-                let work = self.memory.new_workspace();
-                if task == Task::Solve && work.has_hard_roots(expr) {
+                let work = self.memory.new_workspace().stop_when(self.stop);
+                let hard = task == Task::Solve && work.has_hard_roots(expr);
+                if work.is_stopped() {
+                    return None;
+                }
+                if hard {
                     return Some(Screen::Answer(answer, Some(Verdict::Rounded)));
                 }
                 Some(answer)
@@ -985,7 +1070,7 @@ impl<'a> App<'a> {
         self.impossible = false;
         if task == Task::Primitive {
             // L'IA ne trouverait rien de juste.
-            let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
+            let work = self.memory.new_workspace().stop_when(self.stop);
             self.impossible = work.has_no_primitive(expr);
             if work.is_stopped() {
                 return None;
@@ -997,20 +1082,12 @@ impl<'a> App<'a> {
         // L'IA connaît peut-être une forme exacte.
         let spaced = query::space_operators(expr);
         let state = self.memory.state();
-        if !query::ask(
-            &self.model,
-            state,
-            task,
-            spaced.as_bytes(),
-            point,
-            &mut answer,
-            eadk::wants_stop,
-        ) {
+        if !query::ask(&self.model, state, task, spaced.as_bytes(), point, &mut answer, self.stop) {
             return None;
         }
         let mut verdict = None;
         if !answer.as_bytes().starts_with(b"Trop long") {
-            let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
+            let work = self.memory.new_workspace().stop_when(self.stop);
             verdict = Some(work.check(task, expr, point, answer.as_bytes()));
             if work.is_stopped() {
                 return None;

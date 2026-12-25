@@ -364,6 +364,10 @@ impl<'a> Model<'a> {
             attention(kv, q, &rope, pos.n_valid, normed);
             layer.attn_out.mul(0, normed, &mut delta);
             add(x, &delta);
+            // Deux fois par couche, pour réagir vite à une touche.
+            if stop() {
+                return Err(Failure::Stopped);
+            }
 
             layer.ffn_norm.apply(x, normed);
             layer.gate.mul(normed, hidden, |o, y| *o = y);

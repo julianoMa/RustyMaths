@@ -88,7 +88,7 @@ fichier et la place prise sur la calculatrice. Pour le refaire avec un `rustymat
 - `src/expr/impossible.rs` : fonctions sans primitive usuelle, d'après des théorèmes
 - `src/expr/formula.rs` : écriture d'une dérivée ou d'une primitive
 - `src/num.rs`, `src/label.rs` : nombres avec marge d'erreur, écriture exacte
-- `src/memory.rs` : mémoire partagée entre le modèle et les tableaux
+- `src/memory.rs` : mémoire partagée entre le modèle et les tableaux, et résultat mis de côté
 - `src/pretty.rs`, `src/input.rs` : symboles et exposants, champ de saisie
 - `src/layout.rs` : fractions et racines dessinées comme sur papier, même pendant la saisie
 - `src/history.rs` : dernières fonctions étudiées
@@ -121,4 +121,7 @@ fichier et la place prise sur la calculatrice. Pour le refaire avec un `rustymat
   reste, et ses réponses sont vérifiées.
 
 Le modèle se trompe parfois, d'où cette vérification. Elle réutilise la mémoire du
-modèle une fois la réponse écrite : l'application n'occupe pas plus de mémoire vive.
+modèle une fois la réponse écrite.
+
+Une question se calcule d'avance quand elle est choisie sur l'accueil (`App::prepare`). Le
+dernier résultat est d'abord mis de côté, dans une seconde mémoire de 76 Ko.

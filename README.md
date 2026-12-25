@@ -120,6 +120,10 @@ dernières fonctions étudiées.
 **Revoir le dernier résultat.** Redemande la même question sur la même fonction : la réponse
 revient aussitôt, sans nouveau calcul.
 
+**Aller plus vite.** Pendant que tu choisis une question, l'application calcule déjà celle qui
+est encadrée : la réponse s'ouvre souvent aussitôt. N'importe quelle touche interrompt ce calcul
+et agit tout de suite. La version en ligne, déjà rapide, ne le fait pas.
+
 **Arrêter un calcul.** Si `Calcul en cours...` dure trop longtemps, appuie sur `Retour` : tu
 reviens à ta question, sans rien perdre.
 

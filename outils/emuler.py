@@ -48,7 +48,8 @@ SLOT_B, SYSTEM_RAM, SCRIPTS, SCRIPTS_SIZE = 0x90420000, 0x24000000, 0x24010000, 
 PUSH_RECT, VBLANK, SCAN, RANDOM, SLEEP = 0x14, 0x15, 0x22, 0x2D, 0x31
 
 # `!` est EXE, `o` OK, `T` la boîte à outils, `H` shift, `=` Retour, `#` Retour pendant un
-# calcul, `p` la puissance, `P` pi, `V` Var ; `e l s c t r` écrivent exp( ln( sin( cos( tan(
+# calcul, `~` et la touche qui suit pendant un calcul d'avance (`&` : plus tard dans ce
+# calcul), `p` la puissance, `P` pi, `V` Var ; `e l s c t r` écrivent exp( ln( sin( cos( tan(
 # sqrt(. Une espace laisse passer deux tours de boucle sans appuyer.
 KEYS = dict(zip("i<^v>oTH=#!xVelpsctPr", [21, 0, 1, 2, 3, 4, 16, 12, 5, 5, 52, 14, 15, 18, 19, 23, 24, 25, 26, 27, 28]))
 KEYS |= dict(zip("789()456*/123+-0.,", [30, 31, 32, 33, 34, 36, 37, 38, 39, 40, 42, 43, 44, 45, 46, 48, 49, 22]))
@@ -249,12 +250,22 @@ class Calculator:
 
     def scan(self):
         if not self.waited:
+            self.polls += 1
+            if self.keys[:1] in (["~"], ["&"]):
+                if self.keys[0] == "&" and self.polls < 100:
+                    self.press(0)
+                    return
+                # Relâchée ensuite, avant la touche suivante.
+                self.press(1 << KEYS[self.keys[1]])
+                del self.keys[:2]
+                self.scans += 1
+                return
             stop = self.keys[:1] == ["#"]
             if stop:
                 self.keys.pop(0)
             self.press(stop << KEYS["#"])
             return
-        self.waited = False
+        self.waited, self.polls = False, 0
         if "--ecrans" in sys.argv and self.texts:
             print(" ".join(t for t in self.texts if t), flush=True)
         self.texts = []
@@ -269,7 +280,7 @@ class Calculator:
             if not self.keys:
                 raise RuntimeError("L'application ne s'est pas fermée avec Retour.")
             key = self.keys.pop(0)
-            if key == "#":
+            if key in "#~&":
                 raise RuntimeError("Le calcul a fini avant d'être arrêté.")
             pressed = 0 if key == " " else 1 << KEYS[key]
         self.press(pressed)
@@ -364,6 +375,50 @@ def check_reopen(case):
         raise RuntimeError(f"Le résultat rouvert est différent : {start}{ask}{again}")
 
 
+# De quoi laisser l'application calculer d'avance (deux espaces) ou l'interrompre, les mêmes
+# touches sans attendre, et le nombre de fois où l'on voit « Calcul en cours... ».
+PREPARED = [
+    ("sx)+x!>>  !====", "sx)+x!3====", 0),
+    ("xp3-3x+1!  !!v!  =====", "xp3-3x+1!1!v!=====", 0),
+    ("tx)-1!v  4====", "tx)-1!4====", 0),
+    ("lx)/(xp2+1)!vv>  !====", "lx)/(xp2+1)!8====", 0),
+    ("(xp2+1)/(x-4)!vv>>  !====", "(xp2+1)/(x-4)!9====", 0),
+    ("xtx)!vv>  !!0,1!====", "xtx)!8!0,1!====", 1),
+    # Une faute n'apparaît qu'en ouvrant la question.
+    ("x+*2!  !===", "x+*2!1===", 0),
+    # La touche qui interrompt agit, puis la suivante, même identique.
+    ("lx)/(xp2+1)!vv>  ~^^===", "lx)/(xp2+1)!vv>^^===", 0),
+    ("lx)/(xp2+1)!vv>  &^^===", "lx)/(xp2+1)!vv>^^===", 0),
+    ("lx)/(xp2+1)!vv>  &!====", "lx)/(xp2+1)!8====", 1),
+    ("lx)/(xp2+1)!vv>  &=x==", "lx)/(xp2+1)!vv>=x==", 0),
+    ("lx)/(xp2+1)!vv>  &T>====", "lx)/(xp2+1)!vv>T>====", 0),
+    # Le dernier résultat survit à un calcul d'avance, fini ou interrompu.
+    ("tx)-1!4=^  4====", "tx)-1!4====", 1),
+    ("lx)/(xp2+1)!6=v  &^6!=====", "lx)/(xp2+1)!6!=====", 1),
+    ("lx)/(xp2+1)!8=^>  8====", "lx)/(xp2+1)!8====", 1),
+    ("xtx)!8=^>  !=8!0,1!====", "xtx)!8!0,1!====", 2),
+    # Un résultat calculé d'avance pour une autre fonction ne sert pas.
+    ("xp2-1!  =+1!1====", "xp2-1+1!1====", 1),
+]
+
+
+def check_prepared(case):
+    """Le calcul d'avance donne le même écran, sans gêner aucune touche."""
+    keys, plain, expected = case
+    with open(sys.argv[1], "rb") as file:
+        data = file.read()
+    first, second = Calculator(data, keys), Calculator(data, plain)
+    first.run()
+    second.run()
+    computed = first.all_texts.count("Calcul en cours...")
+    if computed != expected:
+        raise RuntimeError(f"{computed} calculs visibles au lieu de {expected} : {keys}")
+    # L'écran d'avant les derniers appuis sur Retour.
+    end = len(plain) - len(plain.rstrip("="))
+    if first.screens[-end] != second.screens[-end]:
+        raise RuntimeError(f"Un calcul d'avance a changé l'écran : {keys}")
+
+
 if __name__ == "__main__":
     if "--vitesse" in sys.argv:
         for keys in SPEEDS:
@@ -375,6 +430,8 @@ if __name__ == "__main__":
     with multiprocessing.Pool() as pool:
         pool.map(check_reopen, REOPENED, chunksize=1)
         print("Dernier résultat rouvert sans le recalculer")
+        pool.map(check_prepared, PREPARED, chunksize=1)
+        print("Calcul d'avance interrompu par toutes les touches, sans rien perdre")
         results = pool.map(play, SESSIONS, chunksize=1)
     for keys, (stack, log) in zip(SESSIONS, results):
         print(f"{stack:6} octets de pile, écrans {log[:12]} : {keys}")

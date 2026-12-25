@@ -1,5 +1,6 @@
 //! Accès à la calculatrice (EADK, l'interface des applications NumWorks).
 use core::ffi::{c_char, CStr};
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use rustymaths::save;
 
@@ -118,6 +119,26 @@ impl Keys {
 /// Retour est-elle enfoncée ? Regardé pendant les calculs, pour les arrêter.
 pub fn wants_stop() -> bool {
     Keys::scan().contains(Key::Back)
+}
+
+/// Touches qui ont arrêté un calcul d'avance, en deux moitiés : la calculatrice n'a pas
+/// d'`AtomicU64`.
+static PRESSED: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
+
+/// Une touche est-elle enfoncée ? Regardé pendant un calcul d'avance, commencé quand
+/// aucune ne l'était. Elle est retenue pour `take_pressed`, même relâchée aussitôt.
+pub fn wants_key() -> bool {
+    let Keys(keys) = Keys::scan();
+    for (half, shift) in PRESSED.iter().zip([0, 32]) {
+        half.fetch_or((keys >> shift) as u32, Ordering::Relaxed);
+    }
+    keys != 0
+}
+
+/// Les touches vues par `wants_key` depuis le dernier appel.
+pub fn take_pressed() -> Keys {
+    let [low, high] = [&PRESSED[0], &PRESSED[1]].map(|half| half.swap(0, Ordering::Relaxed));
+    Keys((high as u64) << 32 | low as u64)
 }
 
 pub fn fill_rect(x: u16, y: u16, width: u16, height: u16, color: Color) {
