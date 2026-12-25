@@ -1345,7 +1345,12 @@ impl<'a> App<'a> {
         // Le tableau et la courbe couvrent eux-mêmes tout l'écran.
         let scrolled = matches!(
             self.screen,
-            Screen::Steps(..) | Screen::Report(_) | Screen::Forms(_) | Screen::Terms(_)
+            Screen::Steps(..)
+                | Screen::Report(_)
+                | Screen::Forms(_)
+                | Screen::Terms(_)
+                // Une suite par récurrence a un champ de plus.
+                | Screen::Sequence(_)
         );
         if scrolled || changed && !matches!(self.screen, Screen::Table(_) | Screen::Curve(_)) {
             ui::clear();

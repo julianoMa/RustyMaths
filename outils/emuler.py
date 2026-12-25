@@ -406,7 +406,7 @@ PREPARED = [
     ("lx)/(xp2+1)!vv>  &T>====", "lx)/(xp2+1)!vv>T>====", 0),
     # Le dernier résultat survit à un calcul d'avance, fini ou interrompu.
     ("tx)-1!4=^  4====", "tx)-1!4====", 1),
-    ("lx)/(xp2+1)!6=v  &^6!=====", "lx)/(xp2+1)!6!=====", 1),
+    ("lx)/(xp2+1)!6=v<  &^6!=====", "lx)/(xp2+1)!6!=====", 1),
     ("lx)/(xp2+1)!8=^>  8====", "lx)/(xp2+1)!8====", 1),
     ("xtx)!8=^>  !=8!0,1!====", "xtx)!8!0,1!====", 2),
     # Un résultat calculé d'avance pour une autre fonction ne sert pas.
@@ -431,6 +431,24 @@ def check_prepared(case):
         raise RuntimeError(f"Un calcul d'avance a changé l'écran : {keys}")
 
 
+def attempt(job):
+    """Le résultat d'un essai et son erreur : un échec n'empêche pas de voir les autres."""
+    check, case = job
+    try:
+        return check(case), None
+    except Exception as error:
+        return None, f"{case} : {error}"
+
+
+def run_all(pool, check, cases):
+    """Le résultat de chaque essai ; s'arrête après le dernier si l'un a échoué."""
+    results = pool.map(attempt, [(check, case) for case in cases], chunksize=1)
+    errors = [error for _, error in results if error]
+    if errors:
+        sys.exit("\n".join(errors))
+    return [result for result, _ in results]
+
+
 if __name__ == "__main__":
     if "--vitesse" in sys.argv:
         for keys in SPEEDS:
@@ -440,11 +458,11 @@ if __name__ == "__main__":
     check_loading()
     check_save()
     with multiprocessing.Pool() as pool:
-        pool.map(check_reopen, REOPENED, chunksize=1)
+        run_all(pool, check_reopen, REOPENED)
         print("Dernier résultat rouvert sans le recalculer")
-        pool.map(check_prepared, PREPARED, chunksize=1)
+        run_all(pool, check_prepared, PREPARED)
         print("Calcul d'avance interrompu par toutes les touches, sans rien perdre")
-        results = pool.map(play, SESSIONS, chunksize=1)
+        results = run_all(pool, play, SESSIONS)
     for keys, (stack, log) in zip(SESSIONS, results):
         print(f"{stack:6} octets de pile, écrans {log[:12]} : {keys}")
     print(f"Pile maximale : {max(stack for stack, _ in results)} octets")
