@@ -125,7 +125,7 @@ du second degré donnent aussi leurs solutions complexes quand le discriminant e
 dernières fonctions étudiées.
 
 **Revoir le dernier résultat.** Redemande la même question sur la même fonction : la réponse
-revient aussitôt, sans nouveau calcul.
+revient aussitôt, sauf si l'application a commencé à en calculer une autre d'avance.
 
 **Aller plus vite.** Pendant que tu choisis une question, l'application calcule déjà celle qui
 est encadrée : la réponse s'ouvre souvent aussitôt. N'importe quelle touche interrompt ce calcul

@@ -125,5 +125,9 @@ fichier et la place prise sur la calculatrice. Pour le refaire avec un `rustymat
 Le modèle se trompe parfois, d'où cette vérification. Elle réutilise la mémoire du
 modèle une fois la réponse écrite.
 
-Une question se calcule d'avance quand elle est choisie sur l'accueil (`App::prepare`). Le
-dernier résultat est d'abord mis de côté, dans une seconde mémoire de 76 Ko.
+Une question se calcule d'avance quand elle est choisie sur l'accueil (`App::prepare`). Ce
+calcul remplace le dernier résultat : il n'y a pas la place de garder les deux.
+
+La calculatrice laisse environ 100 Ko de mémoire vive à une application. Au-delà, le site de
+NumWorks ne peut pas l'installer : l'envoi ne démarre pas. Le workflow refuse donc une
+application qui en réserve plus de 96 Ko.

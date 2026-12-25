@@ -37,7 +37,8 @@ from unicorn.arm_const import (
 )
 
 FLASH, RAM, STACK, SYSTEM = 0x90000000, 0x20000000, 0x30000000, 0x10000000
-RAM_SIZE = STACK_SIZE = 0x40000
+# La calculatrice laisse environ 100 Ko à une application : 96 ici, par prudence.
+RAM_SIZE, STACK_SIZE = 0x18000, 0x40000
 # Fonction du système appelée par un pointeur, et retour de l'application.
 DRAW_STRING, END = SYSTEM + 0x100, SYSTEM + 0x200
 UNUSED = b"\xa5"
@@ -404,11 +405,11 @@ PREPARED = [
     ("lx)/(xp2+1)!vv>  &!====", "lx)/(xp2+1)!8====", 1),
     ("lx)/(xp2+1)!vv>  &=x==", "lx)/(xp2+1)!vv>=x==", 0),
     ("lx)/(xp2+1)!vv>  &T>====", "lx)/(xp2+1)!vv>T>====", 0),
-    # Le dernier résultat survit à un calcul d'avance, fini ou interrompu.
-    ("tx)-1!4=^  4====", "tx)-1!4====", 1),
-    ("lx)/(xp2+1)!6=v<  &^6!=====", "lx)/(xp2+1)!6!=====", 1),
-    ("lx)/(xp2+1)!8=^>  8====", "lx)/(xp2+1)!8====", 1),
-    ("xtx)!8=^>  !=8!0,1!====", "xtx)!8!0,1!====", 2),
+    # Un calcul d'avance, fini ou interrompu, efface le dernier résultat : il est refait.
+    ("tx)-1!4=^  4====", "tx)-1!4====", 2),
+    ("lx)/(xp2+1)!6=v<  &^6!=====", "lx)/(xp2+1)!6!=====", 2),
+    ("lx)/(xp2+1)!8=^>  8====", "lx)/(xp2+1)!8====", 2),
+    ("xtx)!8=^>  !=8!0,1!====", "xtx)!8!0,1!====", 3),
     # Un résultat calculé d'avance pour une autre fonction ne sert pas.
     ("xp2-1!  =+1!1====", "xp2-1+1!1====", 1),
 ]

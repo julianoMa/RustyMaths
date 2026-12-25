@@ -333,10 +333,8 @@ pub struct App<'a> {
     model: Model<'a>,
     memory: &'a mut Memory,
     screen: Screen,
-    /// Le dernier résultat ouvert.
+    /// Le dernier résultat, ouvert ou calculé d'avance.
     last: Option<Kept>,
-    /// Celui qui a été calculé d'avance, ou l'avant-dernier.
-    ahead: Option<Kept>,
     /// Tours de boucle depuis la dernière touche.
     idle: u32,
     /// Ce qui arrête le calcul en cours : Retour, ou n'importe quelle touche s'il est fait
@@ -384,7 +382,6 @@ impl<'a> App<'a> {
             memory,
             screen: Screen::Loading(0),
             last: None,
-            ahead: None,
             idle: 0,
             stop: eadk::wants_stop,
             settings: Settings::default(),
@@ -1107,15 +1104,10 @@ impl<'a> App<'a> {
     /// Le résultat demandé, s'il est déjà connu.
     fn reopen(&mut self) -> Option<Screen> {
         if !self.fits(&self.last) {
-            if !self.fits(&self.ahead) {
-                return None;
-            }
-            core::mem::swap(&mut self.last, &mut self.ahead);
-            self.revealed = 0;
+            return None;
         }
         let last = self.last.as_ref()?;
         self.impossible = last.impossible;
-        self.memory.show(last.id);
         Some(last.screen)
     }
 
@@ -1138,15 +1130,11 @@ impl<'a> App<'a> {
             && SECTIONS[self.tile.0].uses_f
             && !self.asks_first()
             && !self.fits(&self.last)
-            && !self.fits(&self.ahead)
     }
 
     /// Calcule d'avance la réponse à la question choisie, sans rien montrer. Une touche
-    /// arrête tout aussitôt, et elle est renvoyée. Le dernier résultat reste en mémoire.
+    /// arrête tout aussitôt, et elle est renvoyée. Le résultat précédent est perdu.
     fn prepare(&mut self) -> Keys {
-        if let Some(last) = &self.last {
-            self.memory.set_aside(last.id);
-        }
         let impossible = self.impossible;
         self.stop = eadk::wants_key;
         // Une faute de saisie ne se montre que si on ouvre la question.
@@ -1154,7 +1142,8 @@ impl<'a> App<'a> {
         self.stop = eadk::wants_stop;
         let pressed = eadk::take_pressed();
         // Un calcul arrêté ne vaut rien.
-        self.ahead = screen.filter(|_| pressed.is_empty()).and_then(|screen| self.kept(screen));
+        self.last = screen.filter(|_| pressed.is_empty()).and_then(|screen| self.kept(screen));
+        self.revealed = 0;
         self.impossible = impossible;
         pressed
     }

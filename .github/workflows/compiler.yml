@@ -53,6 +53,19 @@ jobs:
             echo "::error::rustymaths.nwa dépasse la limite de 2,5 Mo ($taille octets)"
             exit 1
           fi
+      # Le site de NumWorks fait l'édition de liens avec la mémoire de la calculatrice,
+      # environ 100 Ko : au-delà, l'envoi ne démarre pas.
+      - name: Vérifier la mémoire vive (moins de 96 Ko)
+        shell: bash
+        run: |
+          npx --yes -- nwlink@1.0.0 nwa-elf rustymaths.nwa app.elf
+          memoire=$((0x$(nm app.elf | awk '$3 == "_heap_start" { print $1 }') - 0x20000000))
+          echo "Mémoire vive réservée : $memoire octets" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$memoire" -ge 98304 ]; then
+            echo "::error::L'application réserve trop de mémoire vive ($memoire octets) : la calculatrice la refuserait"
+            exit 1
+          fi
+          echo "memoire=$memoire" >> "$GITHUB_ENV"
       # Même édition de liens que lors de l'installation sur la calculatrice, puis
       # essai de l'application : elle doit répondre et se fermer.
       - name: Installer, essayer et mesurer
@@ -60,13 +73,11 @@ jobs:
         shell: bash
         run: |
           npx --yes -- nwlink@1.0.0 nwa-bin -ts 0x10000000 rustymaths.nwa app.bin
-          npx --yes -- nwlink@1.0.0 nwa-elf rustymaths.nwa app.elf
           python3 -m venv venv && venv/bin/pip install --quiet unicorn==2.1.4
           venv/bin/python outils/emuler.py app.bin | tee essai.txt
           venv/bin/python outils/emuler.py app.bin --vitesse | tee vitesse.txt
           fichier=$(stat -c %s rustymaths.nwa)
           calculatrice=$(stat -c %s app.bin)
-          memoire=$((0x$(nm app.elf | awk '$3 == "_heap_start" { print $1 }') - 0x20000000))
           echo "::notice title=Tailles::fichier $fichier, calculatrice $calculatrice, mémoire fixe $memoire (octets)"
           echo "::notice title=Vitesse::$(sed -z 's/\n/%0A/g' vitesse.txt)"
           echo "::notice title=Essai::$(sed -z 's/\n/%0A/g' essai.txt)"
