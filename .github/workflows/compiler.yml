@@ -66,6 +66,8 @@ jobs:
             exit 1
           fi
           echo "memoire=$memoire" >> "$GITHUB_ENV"
+      - name: Vérifier les instructions interdites
+        run: python3 outils/exclusifs.py rustymaths.nwa
       # Même édition de liens que lors de l'installation sur la calculatrice, puis
       # essai de l'application : elle doit répondre et se fermer.
       - name: Installer, essayer et mesurer

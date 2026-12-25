@@ -101,6 +101,7 @@ fichier et la place prise sur la calculatrice. Pour le refaire avec un `rustymat
 - `src/loading_view.rs` : écran de lancement et ses astuces ; son crabe est recopié de `assets/icon.png`
 - `ia/` : le modèle, dans son propre paquet
 - `outils/emuler.py` : essai de l'application sans calculatrice
+- `outils/exclusifs.py` : refuse les instructions qui peuvent faire redémarrer la calculatrice
 - `src/eadk.rs` : appels système de la calculatrice
 - `src/pc.rs`, `pc/page.html` : les mêmes appels pour la version PC, et sa page
 - `outils/page_pc.py` : réunit la version PC en un seul fichier

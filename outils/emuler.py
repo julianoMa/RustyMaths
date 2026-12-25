@@ -392,6 +392,8 @@ def check_reopen(case):
 # touches sans attendre, et le nombre de fois où l'on voit « Calcul en cours... ».
 PREPARED = [
     ("sx)+x!>>  !====", "sx)+x!3====", 0),
+    # Celle qui a fait redémarrer une calculatrice.
+    ("(2x+1)*e-x)!  !====", "(2x+1)*e-x)!1====", 0),
     ("xp3-3x+1!  !!v!  =====", "xp3-3x+1!1!v!=====", 0),
     ("tx)-1!v  4====", "tx)-1!4====", 0),
     ("lx)/(xp2+1)!vv>  !====", "lx)/(xp2+1)!8====", 0),

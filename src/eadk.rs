@@ -123,6 +123,9 @@ pub fn wants_stop() -> bool {
 
 /// Touches qui ont arrêté un calcul d'avance, en deux moitiés : la calculatrice n'a pas
 /// d'`AtomicU64`.
+///
+/// Seulement avec `load` et `store` : `fetch_or` et `swap` se compilent avec LDREX, qui peut
+/// la faire redémarrer. Rien d'autre n'écrit ici, donc cela suffit.
 static PRESSED: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
 
 /// Une touche est-elle enfoncée ? Regardé pendant un calcul d'avance, commencé quand
@@ -130,14 +133,18 @@ static PRESSED: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
 pub fn wants_key() -> bool {
     let Keys(keys) = Keys::scan();
     for (half, shift) in PRESSED.iter().zip([0, 32]) {
-        half.fetch_or((keys >> shift) as u32, Ordering::Relaxed);
+        half.store(half.load(Ordering::Relaxed) | (keys >> shift) as u32, Ordering::Relaxed);
     }
     keys != 0
 }
 
 /// Les touches vues par `wants_key` depuis le dernier appel.
 pub fn take_pressed() -> Keys {
-    let [low, high] = [&PRESSED[0], &PRESSED[1]].map(|half| half.swap(0, Ordering::Relaxed));
+    let [low, high] = [&PRESSED[0], &PRESSED[1]].map(|half| {
+        let keys = half.load(Ordering::Relaxed);
+        half.store(0, Ordering::Relaxed);
+        keys
+    });
     Keys((high as u64) << 32 | low as u64)
 }
 
