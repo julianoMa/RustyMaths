@@ -9,7 +9,7 @@ use crate::study::check::{agree, trim};
 use crate::study::{Limit, Point, Side, Workspace};
 
 /// Écrit une limite ; un zéro garde son signe.
-fn target(limit: Limit, zero: i8) -> Option<Number> {
+pub(super) fn target(limit: Limit, zero: i8) -> Option<Number> {
     let mut out = Number::new();
     match limit {
         Limit::Infinite(1) => out.push(b"oo"),
@@ -221,6 +221,11 @@ impl Workspace {
         Some(true)
     }
 
+    pub(super) fn is_affine(&mut self, u: Id) -> bool {
+        let slope = self.exprs.derive(u);
+        self.exprs.depends_on_x(u) && !self.exprs.depends_on_x(slope)
+    }
+
     /// Croissances comparées.
     fn by_growth(&mut self, f: Id, p: Point, found: Option<Limit>) -> Option<bool> {
         let product = self.exprs.product(f)?;
@@ -233,7 +238,9 @@ impl Workspace {
             match node {
                 Node::Exp(u) | Node::Ln(u) if special.is_none() => {
                     // Une fonction affine, ou x lui-même près de 0.
-                    let Some((_, 1)) = self.exprs.polynomial(u) else { return Some(false) };
+                    if !self.is_affine(u) {
+                        return Some(false);
+                    }
                     if p.x.is_finite() && (p.x != 0.0 || self.exprs.node(u) != Node::X) {
                         return Some(false);
                     }
@@ -415,7 +422,7 @@ impl Workspace {
 }
 
 /// Le signe égal, déjà compris dans `≈`.
-fn equal(value: &Number) -> &'static [u8] {
+pub(super) fn equal(value: &Number) -> &'static [u8] {
     if value.as_bytes().starts_with(b"~") {
         b""
     } else {

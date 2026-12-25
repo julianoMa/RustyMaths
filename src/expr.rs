@@ -129,6 +129,8 @@ pub struct Exprs {
     stop: fn() -> bool,
     stopped: bool,
     work: usize,
+    /// x est un entier : une puissance d'exposant entier a un sens pour toute base.
+    whole: bool,
     /// Image de chaque nœud pendant une dérivation ou une simplification.
     images: [Id; MAX_NODES],
 }
@@ -212,6 +214,7 @@ impl Exprs {
             addr_of_mut!((*p).stop).write(|| false);
             addr_of_mut!((*p).stopped).write(false);
             addr_of_mut!((*p).work).write(0);
+            addr_of_mut!((*p).whole).write(false);
             &mut *p
         }
     }
@@ -296,6 +299,11 @@ impl Exprs {
         self.read(text, Reading::Complex)
     }
 
+    /// Lit une suite : la variable est `n`, ou `u(n)` pour une récurrence.
+    pub fn parse_sequence(&mut self, text: &[u8], recurrence: bool) -> Result<Id, SyntaxError> {
+        self.read(text, if recurrence { Reading::Recurrence } else { Reading::Rank })
+    }
+
     fn read(&mut self, text: &[u8], reading: Reading) -> Result<Id, SyntaxError> {
         let mut parser = Parser { exprs: self, text, len: text.len(), depth: 0, reading };
         let id = parser.expression(0)?;
@@ -317,6 +325,14 @@ impl Exprs {
     /// `stop` a-t-elle arrêté le calcul ?
     pub fn is_stopped(&self) -> bool {
         self.stopped
+    }
+
+    /// Valeur pour un x entier, où `(-2)^x` existe.
+    pub fn eval_whole(&mut self, root: Id, n: i64) -> Num {
+        self.whole = true;
+        let y = self.eval(root, Num::new(n as f64, 0.0));
+        self.whole = false;
+        y
     }
 
     pub fn eval(&mut self, root: Id, x: Num) -> Num {
@@ -350,7 +366,10 @@ impl Exprs {
                 Node::Div(a, b) => v(a).div(v(b)),
                 Node::Pow(a, b) => match self.nodes[b as usize] {
                     Node::Rat(n, 1) => v(a).powi(n),
-                    _ => v(a).pow(v(b)),
+                    _ => match v(b).whole().filter(|_| self.whole) {
+                        Some(n) => v(a).powi(n),
+                        None => v(a).pow(v(b)),
+                    },
                 },
                 Node::Exp(a) => v(a).exp(),
                 Node::Ln(a) => v(a).ln(),
@@ -568,6 +587,38 @@ impl Exprs {
         self.images[root as usize]
     }
 
+    /// La même expression où chaque puissance `q^u`, avec q constant, devient
+    /// `exp(u*ln|q|)` : la valeur absolue, si q est négatif.
+    pub(crate) fn powers_as_exp(&mut self, root: Id) -> Id {
+        let set = self.reachable(root);
+        for id in (0..=root).filter(|&id| set.contains(id)) {
+            let image = |child: Id| self.images[child as usize];
+            let result = match self.node(id) {
+                Node::Pow(q, u) if self.depends_on_x(u) && !self.depends_on_x(q) => {
+                    let (mut q, u) = (image(q), image(u));
+                    if self.eval(q, Num::ZERO).sign() < 0 {
+                        q = self.negate(q);
+                    }
+                    if self.node(q) == Node::Rat(1, 1) {
+                        q
+                    } else {
+                        let ln = self.insert(Node::Ln(q));
+                        let power = self.mul(u, ln);
+                        self.insert(Node::Exp(power))
+                    }
+                }
+                Node::Add(a, b) => self.add(image(a), image(b)),
+                Node::Mul(a, b) => self.mul(image(a), image(b)),
+                Node::Div(a, b) => self.div(image(a), image(b)),
+                Node::Pow(a, b) => self.pow(image(a), image(b)),
+                // Une puissance plus profonde reste telle quelle.
+                node => self.insert(node),
+            };
+            self.images[id as usize] = result;
+        }
+        self.images[root as usize]
+    }
+
     /// Dérivée par rapport à x, simplifiée.
     pub fn derive(&mut self, root: Id) -> Id {
         let set = self.reachable(root);
@@ -729,6 +780,9 @@ enum Reading {
     Answer,
     /// Un nombre complexe.
     Complex,
+    /// Une suite, selon n ou selon le terme précédent.
+    Rank,
+    Recurrence,
 }
 
 struct Parser<'a> {
@@ -869,7 +923,12 @@ impl Parser<'_> {
                 return Err(self.error(Why::Letter));
             }
         }
-        if self.eat(b"x") {
+        let variable: &[u8] = match self.reading {
+            Reading::Rank => b"n",
+            Reading::Recurrence => b"u(n)",
+            _ => b"x",
+        };
+        if self.eat(variable) {
             return Ok(self.exprs.insert(Node::X));
         }
         if self.eat(b"pi") {

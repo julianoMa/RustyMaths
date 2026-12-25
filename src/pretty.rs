@@ -6,7 +6,7 @@
 use crate::layout::{self, Look};
 
 /// Texte ASCII et symbole affiché.
-static SYMBOLS: [(&[u8], &str); 18] = [
+static SYMBOLS: [(&[u8], &str); 19] = [
     // Dans les étapes de calcul seulement.
     (b"int(", "∫("),
     (b"delta", "Δ"),
@@ -26,6 +26,8 @@ static SYMBOLS: [(&[u8], &str); 18] = [
     (b"pi", "π"),
     (b"oo", "∞"),
     (b"~", "≈"),
+    // Le terme précédent d'une suite.
+    (b"u(n)", "u(n)"),
 ];
 
 /// Longueur du symbole au début de `text`, d'au moins un caractère.

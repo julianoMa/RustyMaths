@@ -19,7 +19,7 @@ mod mistake;
 mod steps;
 pub use check::Verdict;
 pub use mistake::Mistake;
-pub use steps::{Look, Relation, Steps, Tangent};
+pub use steps::{Look, Relation, Sequence, Steps, Tangent};
 
 /// Nombre maximal de colonnes d'un tableau.
 pub const MAX_COLUMNS: usize = 20;
@@ -52,6 +52,8 @@ pub enum Error {
     Gap,
     /// Une intégrale dont les chiffres ne seraient pas sûrs.
     Imprecise,
+    /// Une suite dont un terme n'existe pas.
+    Broken,
 }
 
 impl Error {
@@ -70,6 +72,7 @@ impl Error {
             Error::Domain => "√, ln, sin... : seulement sur un réel",
             Error::Gap => "f n'est pas définie sur tout l'intervalle",
             Error::Imprecise => "Trop imprécis : rapproche les bornes",
+            Error::Broken => "Cette suite n'est pas définie",
         }
     }
 }

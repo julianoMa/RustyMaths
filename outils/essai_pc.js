@@ -119,6 +119,26 @@ const [page_pc, dossier] = process.argv.slice(2);
   await touches("Enter");
   await ecran("etude-tableau");
 
+  // Suites, sans fonction : la touche x écrit n, ou u(n) pour une récurrence.
+  await relancer();
+  await touches("ArrowDown", "0");
+  await ecran("suite-vide");
+  await page.keyboard.type("5-3*0.8^x");
+  await touches("ArrowDown");
+  await page.keyboard.type("4.9");
+  await ecran("suite-saisie");
+  await touches("Enter");
+  await ecran("suite");
+  await touches(...Array(12).fill("ArrowDown"));
+  await ecran("suite-seuil");
+  await relancer();
+  await touches("ArrowDown", "0", "ArrowRight", "ArrowDown");
+  await page.keyboard.type("(3x+2)/(x+4)");
+  await touches("ArrowDown", "0", "ArrowDown", "1");
+  await ecran("recurrence-saisie");
+  await touches("Enter", ...Array(6).fill("ArrowDown"));
+  await ecran("recurrence");
+
   // L'aide des touches, ouverte puis fermée.
   await touches("h");
   await ecran("aide");

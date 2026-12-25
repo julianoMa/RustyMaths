@@ -6,7 +6,7 @@ use rustymaths::memory::Memory;
 use rustymaths::model::Model;
 use rustymaths::query::{self, Task};
 use rustymaths::save::{self, Settings};
-use rustymaths::study::{Error, Kind, Mark, Mistake, Relation, Verdict, Workspace};
+use rustymaths::study::{Error, Kind, Mark, Mistake, Relation, Sequence, Verdict, Workspace};
 use rustymaths::text::Text;
 
 use crate::curve_view::{self, View};
@@ -40,6 +40,8 @@ enum Question {
     Tangent,
     /// Un calcul avec i, sur son propre écran.
     Complex,
+    /// Une suite, sur son propre écran.
+    Sequence,
 }
 
 /// Champ où se trouve une faute de saisie.
@@ -51,6 +53,120 @@ enum Field {
     Bounds,
     Right,
     Complex,
+    /// Ceux d'une suite.
+    Sequence(Row),
+}
+
+/// Ce qu'on règle pour une suite, de haut en bas.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Row {
+    Kind,
+    Formula,
+    /// Premier terme, seulement pour une récurrence.
+    First,
+    Threshold,
+}
+
+/// Ce qui définit la suite : une formule par sorte, pour passer de l'une à l'autre.
+#[derive(Default)]
+struct SequenceInput {
+    recurrence: bool,
+    formulas: [Input<64>; 2],
+    first: Input<16>,
+    threshold: Input<16>,
+}
+
+impl SequenceInput {
+    fn formula(&self) -> &Input<64> {
+        &self.formulas[self.recurrence as usize]
+    }
+
+    /// La ligne voisine de `row`.
+    fn next(&self, row: Row, down: bool) -> Row {
+        match (row, down) {
+            (Row::Kind, true) => Row::Formula,
+            (Row::Formula, true) if self.recurrence => Row::First,
+            (Row::Formula | Row::First | Row::Threshold, true) => Row::Threshold,
+            (Row::Threshold, false) if self.recurrence => Row::First,
+            (Row::Threshold | Row::First, false) => Row::Formula,
+            (Row::Kind | Row::Formula, false) => Row::Kind,
+        }
+    }
+
+    /// Applique les touches de saisie à une ligne.
+    fn edit(&mut self, row: Row, pressed: Keys) {
+        match row {
+            Row::Kind => {}
+            Row::Formula => {
+                let recurrence = self.recurrence;
+                let formula = &mut self.formulas[recurrence as usize];
+                if pressed.contains(Key::Xnt) {
+                    formula.insert(if recurrence { b"u(n)" } else { b"n" });
+                } else {
+                    edit(formula, pressed);
+                }
+            }
+            Row::First => edit(&mut self.first, pressed),
+            Row::Threshold => edit(&mut self.threshold, pressed),
+        }
+    }
+
+    fn is_empty(&self, row: Row) -> bool {
+        match row {
+            Row::Kind => true,
+            Row::Formula => self.formula().is_empty(),
+            Row::First => self.first.is_empty(),
+            Row::Threshold => self.threshold.is_empty(),
+        }
+    }
+
+    fn clear(&mut self, row: Row) {
+        match row {
+            Row::Kind => {}
+            Row::Formula => self.formulas[self.recurrence as usize].clear(),
+            Row::First => self.first.clear(),
+            Row::Threshold => self.threshold.clear(),
+        }
+    }
+
+    fn move_to(&mut self, row: Row, at: usize) {
+        match row {
+            Row::Kind => {}
+            Row::Formula => self.formulas[self.recurrence as usize].move_to(at),
+            Row::First => self.first.move_to(at),
+            Row::Threshold => self.threshold.move_to(at),
+        }
+    }
+
+    /// Dessine le champ d'une ligne et renvoie l'abscisse du curseur.
+    fn field(&self, row: Row, y: i32, focused: bool) -> i32 {
+        match row {
+            Row::Kind => 0,
+            Row::Formula => ui::field(self.formula(), y, focused),
+            Row::First => ui::field(&self.first, y, focused),
+            Row::Threshold => ui::field(&self.threshold, y, focused),
+        }
+    }
+
+    fn label(&self, row: Row) -> &'static str {
+        match row {
+            Row::Kind => "",
+            Row::Formula if self.recurrence => "u(n+1) =",
+            Row::Formula => "u(n) =",
+            Row::First => "Premier terme, u(0) =",
+            Row::Threshold => "Seuil à franchir, ou rien",
+        }
+    }
+
+    /// Ordonnée du champ ; son nom est juste au-dessus.
+    fn top(&self, row: Row) -> i32 {
+        match row {
+            Row::Kind => 24,
+            Row::Formula => 66,
+            Row::Threshold if self.recurrence => 178,
+            Row::First | Row::Threshold => 122,
+        }
+    }
 }
 
 struct Tile {
@@ -105,7 +221,10 @@ static SECTIONS: [Section; 4] = [
     Section {
         name: "Autres chapitres",
         uses_f: false,
-        tiles: &[tile(Question::Complex, Key::Imaginary, "i", "Complexes")],
+        tiles: &[
+            tile(Question::Sequence, Key::Zero, "0", "Suites"),
+            tile(Question::Complex, Key::Imaginary, "i", "Complexes"),
+        ],
     },
 ];
 
@@ -132,6 +251,9 @@ enum Screen {
     Complex(&'static str),
     /// Ses étapes et ses écritures, à partir de la ligne donnée.
     Forms(usize),
+    /// Saisie d'une suite, sur la ligne choisie, puis son étude à partir de la ligne donnée.
+    Sequence(Row),
+    Terms(usize),
     Computing,
     /// Sans verdict quand l'IA n'a pas pu répondre.
     Answer(Text<168>, Option<Verdict>),
@@ -182,7 +304,7 @@ static HELP: [(&str, &str); 12] = [
     ("Outils", "Paramètres : thème, couleur"),
     ("Retour", "Revenir, effacer, stopper, quitter"),
     ("Haut", "Accueil : historique"),
-    ("1 à 9", "Accueil, après EXE : une question"),
+    ("0 à 9", "Accueil, après EXE : une question"),
     ("i", "Accueil : nombres complexes"),
     ("EXE", "Résultat : étapes, tableau, courbe"),
     ("Var", "Résultat : autre point ou bornes"),
@@ -252,6 +374,7 @@ pub struct App<'a> {
     relation: usize,
     right: Input<32>,
     complex: Input<64>,
+    sequence: SequenceInput,
 }
 
 impl<'a> App<'a> {
@@ -284,6 +407,7 @@ impl<'a> App<'a> {
             relation: 0,
             right: Input::default(),
             complex: Input::default(),
+            sequence: SequenceInput::default(),
         }
     }
 
@@ -430,6 +554,16 @@ impl<'a> App<'a> {
             Screen::History(row) => self.handle_history(row, pressed, enter),
             Screen::Detail => self.handle_detail(pressed, enter),
             Screen::Complex(_) => self.handle_complex(pressed, enter),
+            Screen::Sequence(row) => self.handle_sequence(row, pressed, enter),
+            Screen::Terms(top) => {
+                if enter || pressed.contains(Key::Back) {
+                    self.screen = Screen::Sequence(Row::Formula);
+                } else if let Some(top) = self.scroll(top, pressed) {
+                    self.screen = Screen::Terms(top);
+                } else {
+                    self.handle_sequence(Row::Formula, pressed, false);
+                }
+            }
             Screen::Forms(top) => {
                 if enter || pressed.contains(Key::Back) {
                     self.screen = Screen::Complex("");
@@ -480,6 +614,7 @@ impl<'a> App<'a> {
                 self.screen = match field {
                     Field::Function => Screen::Home,
                     Field::Complex => Screen::Complex(""),
+                    Field::Sequence(row) => Screen::Sequence(row),
                     Field::Bounds => Screen::Bounds,
                     _ => Screen::Detail,
                 };
@@ -595,8 +730,6 @@ impl<'a> App<'a> {
             self.tile.1 = column.saturating_sub(1);
         } else if pressed.contains(Key::Right) {
             self.tile.1 = (column + 1).min(last(section));
-        } else if !self.expr.is_empty() && is_digit(pressed) {
-            // Sans question : ne pas l'écrire dans f(x), à côté des raccourcis.
         } else {
             self.type_in(pressed);
         }
@@ -607,6 +740,9 @@ impl<'a> App<'a> {
         if self.question() == Question::Complex {
             self.choosing = false;
             self.screen = Screen::Complex("");
+        } else if self.question() == Question::Sequence {
+            self.choosing = false;
+            self.screen = Screen::Sequence(Row::Kind);
         } else if self.asks_first() {
             self.screen = Screen::Detail;
         } else {
@@ -646,6 +782,35 @@ impl<'a> App<'a> {
             self.screen = Screen::Home;
         } else {
             self.complex.clear();
+        }
+    }
+
+    fn handle_sequence(&mut self, row: Row, pressed: Keys, enter: bool) {
+        self.screen = Screen::Sequence(row);
+        let sequence = &mut self.sequence;
+        if enter {
+            if sequence.is_empty(Row::Formula) {
+                self.screen = Screen::Sequence(Row::Formula);
+            } else if sequence.recurrence && sequence.is_empty(Row::First) {
+                self.screen = Screen::Sequence(Row::First);
+            } else {
+                self.compute_sequence(row);
+            }
+        } else if pressed.contains(Key::Up) || pressed.contains(Key::Down) {
+            self.screen = Screen::Sequence(sequence.next(row, pressed.contains(Key::Down)));
+        } else if pressed.contains(Key::Back) {
+            if sequence.is_empty(row) {
+                self.screen = Screen::Home;
+            }
+            sequence.clear(row);
+        } else if row != Row::Kind {
+            sequence.edit(row, pressed);
+        } else if pressed.contains(Key::Left) || pressed.contains(Key::Right) {
+            sequence.recurrence = pressed.contains(Key::Right);
+        } else {
+            // Une touche de saisie commence la formule.
+            sequence.edit(Row::Formula, pressed);
+            self.screen = Screen::Sequence(Row::Formula);
         }
     }
 
@@ -860,6 +1025,43 @@ impl<'a> App<'a> {
         self.screen = match work.complex(self.complex.as_bytes()) {
             Ok(()) => Screen::Forms(0),
             Err(error) => Screen::Complex(error.message()),
+        };
+    }
+
+    fn compute_sequence(&mut self, row: Row) {
+        let input = &self.sequence;
+        let recurrence = input.recurrence;
+        let (formula, threshold) = (input.formula().as_bytes(), input.threshold.as_bytes());
+        // Caché pour une suite explicite, le premier terme garde sa valeur.
+        let first = if recurrence { input.first.as_bytes() } else { b"" };
+        let work = self.memory.new_workspace();
+        let number = |work: &mut Workspace, text: &[u8]| match text {
+            b"" => None,
+            text => work.number_mistake(text),
+        };
+        let mistake = work
+            .sequence_mistake(formula, recurrence)
+            .map(|m| (Row::Formula, m))
+            .or_else(|| Some((Row::First, number(work, first)?)))
+            .or_else(|| Some((Row::Threshold, number(work, threshold)?)));
+        if let Some((row, Mistake { at, message })) = mistake {
+            self.sequence.move_to(row, at);
+            self.screen = Screen::Mistake(Field::Sequence(row), message);
+            return;
+        }
+        self.screen = Screen::Computing;
+        self.draw();
+        let input = &self.sequence;
+        let kind = if recurrence { Sequence::Recurrence } else { Sequence::Explicit };
+        let first = if recurrence { input.first.as_bytes() } else { b"" };
+        let work = self.memory.new_workspace().stop_when(eadk::wants_stop);
+        let done =
+            work.sequence(kind, input.formula().as_bytes(), first, input.threshold.as_bytes());
+        self.stopped = work.is_stopped();
+        self.screen = match done {
+            _ if self.stopped => Screen::Sequence(row),
+            Ok(()) => Screen::Terms(0),
+            Err(error) => Screen::Mistake(Field::Sequence(Row::Formula), error.message()),
         };
     }
 
@@ -1141,8 +1343,10 @@ impl<'a> App<'a> {
             return;
         }
         // Le tableau et la courbe couvrent eux-mêmes tout l'écran.
-        let scrolled =
-            matches!(self.screen, Screen::Steps(..) | Screen::Report(_) | Screen::Forms(_));
+        let scrolled = matches!(
+            self.screen,
+            Screen::Steps(..) | Screen::Report(_) | Screen::Forms(_) | Screen::Terms(_)
+        );
         if scrolled || changed && !matches!(self.screen, Screen::Table(_) | Screen::Curve(_)) {
             ui::clear();
         }
@@ -1154,6 +1358,7 @@ impl<'a> App<'a> {
             Screen::Steps(..) => "Étapes",
             Screen::Mistake(..) => "À corriger",
             Screen::Complex(_) | Screen::Forms(_) => "Complexes",
+            Screen::Sequence(_) | Screen::Terms(_) => "Suites",
             _ if self.question() == Question::FullStudy => "Étude complète",
             _ => name,
         });
@@ -1168,8 +1373,12 @@ impl<'a> App<'a> {
             &Screen::History(row) => self.draw_history(row),
             Screen::Detail => self.draw_detail(),
             Screen::Complex(message) => self.draw_complex(message),
+            &Screen::Sequence(row) => self.draw_sequence(row),
             Screen::Computing => {
-                ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
+                // Une suite reste sans formule : f n'a rien à voir avec elle.
+                if self.question() != Question::Sequence {
+                    ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
+                }
                 small("Calcul en cours...", 97, 112, MUTED, BACKGROUND);
                 ui::help("", "", "Retour : stopper");
             }
@@ -1212,6 +1421,11 @@ impl<'a> App<'a> {
                     steps_view::draw(work, top, "", "Retour : calcul");
                 }
             }
+            &Screen::Terms(top) => {
+                if let Some(work) = self.memory.workspace() {
+                    steps_view::draw(work, top, "", "Retour : suite");
+                }
+            }
             &Screen::Mistake(field, message) => self.draw_mistake(field, message),
             Screen::Error(message) => {
                 ui::formula("f(x)=", expr, ui::TOP + 1, 55, ui::WIDTH - 8);
@@ -1247,6 +1461,10 @@ impl<'a> App<'a> {
             Screen::Detail => Some(self.relation as u32),
             Screen::Bounds => Some(0),
             Screen::Complex("") => Some(self.complex.is_empty() as u32),
+            Screen::Sequence(row) if row != Row::Kind => {
+                let empty = self.sequence.is_empty(row);
+                Some(row as u32 * 4 + self.sequence.recurrence as u32 * 2 + empty as u32)
+            }
             _ => None,
         }
     }
@@ -1256,6 +1474,7 @@ impl<'a> App<'a> {
         match self.screen {
             Screen::Home => ui::field(&self.expr, 41, !self.choosing),
             Screen::Complex(_) => ui::field(&self.complex, 41, true),
+            Screen::Sequence(row) => self.sequence.field(row, self.sequence.top(row), true),
             Screen::Bounds => ui::field(&self.bounds, 76, true),
             Screen::Detail => match self.question() {
                 Question::Inequality => ui::field(&self.right, 116, true),
@@ -1294,7 +1513,7 @@ impl<'a> App<'a> {
         if self.choosing && self.expr.is_empty() {
             ui::help("EXE : ouvrir", "", "Retour : écrire f(x)");
         } else if self.choosing {
-            ui::help("EXE ou 1-9 : ouvrir", "", "Retour : modifier f(x)");
+            ui::help("EXE ou 0-9 : ouvrir", "", "Retour : modifier f(x)");
         } else if self.can_quit() {
             ui::help("shift : aide", "", "Retour : quitter");
         } else {
@@ -1381,6 +1600,43 @@ impl<'a> App<'a> {
         ui::help("EXE : calculer", "", back);
     }
 
+    fn draw_sequence(&self, selected: Row) {
+        let sequence = &self.sequence;
+        let top = sequence.top(Row::Kind);
+        for (i, name) in ["Selon n", "Récurrence"].into_iter().enumerate() {
+            let x = 8 + 154 * i as i32;
+            let chosen = (i == 1) == sequence.recurrence;
+            let bg = if chosen { SELECTED } else { PANEL };
+            rect(x, top, 150, 22, bg);
+            let focused = chosen && selected == Row::Kind;
+            frame(x, top, 150, 22, if focused { ui::ACCENT } else { ui::LINE });
+            if focused {
+                frame(x + 1, top + 1, 148, 20, ui::ACCENT);
+            }
+            small(name, x + 10, top + 4, if chosen { TEXT } else { MUTED }, bg);
+        }
+        for row in [Row::Formula, Row::First, Row::Threshold] {
+            if row == Row::First && !sequence.recurrence {
+                continue;
+            }
+            let y = sequence.top(row);
+            small(sequence.label(row), 10, y - 16, MUTED, BACKGROUND);
+            sequence.field(row, y, row == selected);
+        }
+        let key = if sequence.recurrence { "x,n,t : u(n)" } else { "x,n,t : n" };
+        small_right(key, ui::WIDTH - 10, 50, MUTED, BACKGROUND);
+        if !sequence.recurrence {
+            small("On obtient les premiers termes, le", 10, 170, MUTED, BACKGROUND);
+            small("sens de variation et la limite.", 10, 188, MUTED, BACKGROUND);
+        }
+        let middle = if selected == Row::Kind { "<> : choisir" } else { "" };
+        let back = match sequence.is_empty(selected) {
+            true => "Retour : fermer",
+            false => "Retour : effacer",
+        };
+        ui::help("EXE : étudier", middle, back);
+    }
+
     /// Le champ, une flèche sous la faute, puis l'explication.
     fn draw_mistake(&self, field: Field, message: &str) {
         let label = match field {
@@ -1390,6 +1646,7 @@ impl<'a> App<'a> {
             Field::Bounds => "Bornes de l'intégrale, a,b",
             Field::Right => "Second membre",
             Field::Complex => "z =",
+            Field::Sequence(row) => self.sequence.label(row),
         };
         small(label, 10, 25, MUTED, BACKGROUND);
         const TOP: i32 = 41;
@@ -1400,6 +1657,7 @@ impl<'a> App<'a> {
             Field::Bounds => ui::field(&self.bounds, TOP, true),
             Field::Right => ui::field(&self.right, TOP, true),
             Field::Complex => ui::field(&self.complex, TOP, true),
+            Field::Sequence(row) => self.sequence.field(row, TOP, true),
         };
         ui::arrow(x, 98, x, 80, 7, ui::DOWN);
         rect(8, 104, ui::WIDTH - 16, 30, ui::DOWN_TINT);
@@ -1581,11 +1839,6 @@ fn draw_verdict(verdict: Verdict) {
     rect(8, 180, ui::WIDTH - 16, 32, tint);
     rect(8, 180, 4, 32, color);
     small(message, 20, 189, color, tint);
-}
-
-/// Un chiffre est-il enfoncé ?
-fn is_digit(pressed: Keys) -> bool {
-    INPUT_KEYS[..10].iter().any(|&(key, _)| pressed.contains(key))
 }
 
 /// Applique les touches de saisie à un champ.

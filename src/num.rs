@@ -221,6 +221,14 @@ impl Num {
         }
     }
 
+    /// L'entier que la valeur représente sûrement, à l'arrondi près.
+    pub fn whole(self) -> Option<i64> {
+        let (x, err) = (self.value(), self.error());
+        let near = libm::round(x);
+        let sure = err < 1e-6 && abs(x) < 9e15 && abs(x - near) <= err;
+        sure.then_some(near as i64)
+    }
+
     /// Puissance d'exposant non entier : la base doit être positive.
     pub fn pow(self, exponent: Self) -> Self {
         if let Some(missing) = self.missing(exponent) {

@@ -21,10 +21,12 @@ mod full;
 mod inequality;
 mod limit;
 mod primitive;
+mod sequence;
 mod solve;
 mod tangent;
 
 pub use inequality::Relation;
+pub use sequence::Sequence;
 pub use tangent::Tangent;
 
 const MAX_LINES: usize = 90;

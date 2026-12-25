@@ -22,6 +22,7 @@ Tape une fonction, choisis une question, et RustyMaths te donne :
 - sa **dérivée**, une **primitive**, les solutions de **f(x) = 0** ou une **limite** ;
 - les solutions d'une **inéquation**, comme `x²-4 ≥ x`, sous forme d'intervalles ;
 - l'équation d'une **tangente**, tracée sur la courbe ;
+- l'étude d'une **suite** : premiers termes, sens de variation, limite et seuil ;
 - le détail d'un calcul avec des **nombres complexes**, et toutes leurs écritures ;
 - son **tableau de signe** ou son **tableau de variation**, avec les valeurs ;
 - son **étude complète**, comme au bac : ensemble de définition, limites, dérivée, signe de
@@ -78,7 +79,7 @@ RustyMaths apparaît à la fin du menu principal, avec son crabe orange. C'est p
 
 1. Tape ta fonction, par exemple `x^3-3x+1`, puis appuie sur `EXE`.
 2. Choisis une question avec les flèches, puis appuie sur `EXE`. Elles sont rangées par
-   chapitres. Plus rapide : tape son numéro, de `1` à `9`.
+   chapitres. Plus rapide : tape son numéro, de `0` à `9`.
 3. Appuie sur `Retour` pour revenir en arrière.
 
 **Écrire une fraction ou une puissance.** Tape `/` ou `^` : la formule se dessine comme sur
@@ -108,6 +109,12 @@ courbe, et `Var` choisit l'intervalle.
 
 **Trouver une tangente.** Choisis `Tangente` et tape l'abscisse du point, comme `2` ou `π/4`.
 L'équation s'affiche avec le calcul, puis `EXE` trace la tangente en vert sur la courbe.
+
+**Étudier une suite.** Choisis `Suites`, même sans fonction, puis `Selon n` ou `Récurrence`
+avec `←` et `→`. Descends avec `↓` et tape la formule : la touche `x,n,t` écrit `n`, ou `u(n)`
+pour une récurrence comme `u(n+1) = 0,5u(n)+3`, qui demande aussi `u(0)`. Avec un seuil,
+l'application cherche à partir de quel rang la suite le franchit. Quand rien ne prouve le sens
+de variation ou la limite, elle le dit et ne donne qu'une conjecture.
 
 **Calculer avec des nombres complexes.** Sur l'écran d'accueil, appuie sur la touche `i`, ou
 choisis `Complexes` avec `↓`, même sans fonction, puis tape ton calcul, comme `(1+2i)(3-i)` ou `2exp(iπ/3)`. `EXE` donne les étapes, le conjugué, le

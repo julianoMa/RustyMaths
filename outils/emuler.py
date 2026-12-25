@@ -107,8 +107,20 @@ SESSIONS = [
     "r(xp2+1)/x)!21!!=V-2!!===",
     "rx)!20!!=====",
     # Étude complète, jusqu'en bas, avec le tableau, la courbe et un intervalle.
-    "(xp2+1)/(x-4)!9vvvvvvvvvvvvvvvvvvvv!>!=======",
-    "xp2*exp2x)*s3x)!9vvvvvvvvV0,3!v!!=======",
+    "(xp2+1)/(x-4)!9vvvvvvvvvvvvvvvvvvvv!>!======",
+    "xp2*exp2x)*s3x)!9vvvvvvvvV0,3!v!!======",
+    # Suites : selon n, puis récurrences avec un premier terme et un seuil.
+    "v0vxp2-5x+1v100!vvvvvvvvvvvvvv^====",
+    "v05-3*0.8px!vvvvvvvv====",
+    "v0v(-0.5)px/(x+1)!vvvvvvvvvv====",
+    "v0>vrx+2)v0v1.99!vvvvvvvvvvvvvv====",
+    "v0>vcx)v1!vvvvvvvvvv====",
+    # Un terme qui n'existe pas, puis des fautes dans la formule et dans le premier terme.
+    "v0>vlx)v2!vvv====",
+    "v0vx+*2!1!====",
+    "v0>x/2+1/xv5!vvvvvvvv!v,!!=2!====",
+    # Un seuil que rien ne franchit : calcul stoppé, puis recommencé.
+    "v0vsx)v5!#!====",
     # Nombres complexes.
     "(1+2i)(3-i)!vvvvvvvv^====",
     "((1+r3)i)/(1-i))p5+e2iP/3)!vvvvvvvvvvvvvvvvvvvv====",
@@ -117,8 +129,8 @@ SESSIONS = [
     # Fautes de saisie, corrigées aussitôt.
     "x+*2!1T>=3!!====",
     "xp2-1!6V3,1!!T>=====",
-    # Raccourcis de la grille ; 0 n'y fait rien.
-    "xp2-5x+6!01=8=3=21!=7====",
+    # Raccourcis de la grille.
+    "xp2-5x+6!0=!1=8=3=21!=7====",
     # Les flèches dans la grille, puis les chapitres sans fonction.
     "xp2-5x+6!>>vv^<<v!=<v>^vvv>^^^^v!====",
     "v>^v!2+i!===!==",

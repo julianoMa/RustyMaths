@@ -38,6 +38,12 @@ impl Workspace {
         Some(Mistake { at: error.at as usize, message: error.message() })
     }
 
+    /// La faute d'une suite, écrite avec `n` ou avec `u(n)`.
+    pub fn sequence_mistake(&mut self, text: &[u8], recurrence: bool) -> Option<Mistake> {
+        let error = self.exprs.parse_sequence(text, recurrence).err()?;
+        Some(Mistake { at: error.at as usize, message: error.message() })
+    }
+
     /// La faute dans le point d'une limite, comme `2`, `0+` ou `-oo`.
     pub fn point_mistake(&mut self, text: &[u8]) -> Option<Mistake> {
         let text = trim(text);
